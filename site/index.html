@@ -155,6 +155,16 @@
   .note b { color: var(--ink); font-weight: normal; text-decoration: underline; text-decoration-color: var(--yellow); text-decoration-thickness: 3px; text-underline-offset: 3px; }
   .note a { color: var(--blue); }
 
+  /* password reset */
+  .reset { max-width: 640px; margin: 0 auto; padding: 26px clamp(18px, 4vw, 30px); }
+  .reset p { margin: 0; color: var(--muted); }
+  .reset form { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .reset input { flex: 1 1 220px; min-width: 0; padding: 14px 20px; border: 0; border-radius: 999px; font: inherit; font-size: 1.05rem; color: var(--ink); }
+  .reset input::placeholder { color: var(--muted); }
+  .reset button { border: 0; font: inherit; font-size: 1.05rem; padding: 14px 26px; cursor: pointer; }
+  .reset button:disabled { opacity: .6; cursor: default; }
+  .reset .msg { margin-top: 14px; min-height: 1.6em; color: var(--ink); }
+
   footer { margin-top: 56px; text-align: center; font-size: .92rem; color: var(--muted); }
 
   @media (prefers-reduced-motion: reduce) {
@@ -278,6 +288,16 @@
     </section>
   </div>
 
+  <h2 class="section-title" id="reset">비밀번호를 잊었다면</h2>
+  <section class="reset clay">
+    <p>가입할 때 쓴 이메일을 적으면 비밀번호를 다시 정하는 메일을 보내드려요. 메일 속 링크에서 새 비밀번호를 정하고, 앱에서 그 비밀번호로 로그인하면 돼요.</p>
+    <form id="reset-form">
+      <input id="reset-email" class="clay-inset" type="email" required autocomplete="email" placeholder="가입한 이메일" aria-label="가입한 이메일" />
+      <button class="cta clay-blue press" type="submit">재설정 메일 받기</button>
+    </form>
+    <p class="msg" id="reset-msg" role="status"></p>
+  </section>
+
   <footer>
     Flutter + Firebase로 만든 개인 프로젝트예요 · <a href="https://github.com/dhwld-n/todo-on" target="_blank" rel="noopener">소스 코드 보기</a>
   </footer>
@@ -310,6 +330,35 @@ fetch('https://api.github.com/repos/dhwld-n/todo-on/releases/latest')
     if (apk) document.getElementById('android-apk').href = apk.browser_download_url;
   })
   .catch(function () {});
+
+// Password reset through Firebase Auth's REST API, so people locked out of an
+// app build without a reset button can still get back in. The key is the
+// app's public Windows web key (lib/firebase_options.dart). Firebase answers
+// "sent" even for unknown addresses, so the message can't say more.
+document.getElementById('reset-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var btn = this.querySelector('button');
+  var msg = document.getElementById('reset-msg');
+  var email = document.getElementById('reset-email').value.trim();
+  btn.disabled = true;
+  msg.textContent = '보내는 중...';
+  fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=AIzaSyBeczciwyvTvcZV8Umj9p_czCxDYuFnb4I', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requestType: 'PASSWORD_RESET', email: email })
+  })
+    .then(function (r) { return r.json(); })
+    .then(function (res) {
+      var code = res.error && res.error.message || '';
+      msg.textContent = !res.error
+        ? '보냈어요! 가입된 이메일이면 몇 분 안에 도착해요. 안 보이면 스팸함도 확인해 주세요.'
+        : code.indexOf('INVALID_EMAIL') === 0 ? '이메일 주소를 다시 확인해 주세요.'
+        : code.indexOf('TOO_MANY_ATTEMPTS') === 0 ? '요청이 너무 많았어요. 잠시 뒤에 다시 해주세요.'
+        : '보내지 못했어요. 잠시 뒤에 다시 해주세요.';
+    })
+    .catch(function () { msg.textContent = '보내지 못했어요. 인터넷 연결을 확인해 주세요.'; })
+    .then(function () { btn.disabled = false; });
+});
 </script>
 </body>
 </html>
