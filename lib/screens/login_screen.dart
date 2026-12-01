@@ -22,6 +22,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _isSignUp = false;
   bool _isLoading = false;
   String? _errorText;
+  String? _infoText;
 
   @override
   void dispose() {
@@ -38,6 +39,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() {
       _isLoading = true;
       _errorText = null;
+      _infoText = null;
     });
     final auth = ref.read(authServiceProvider);
     try {
@@ -53,6 +55,36 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           _passwordController.text,
         );
       }
+    } on FirebaseAuthException catch (e) {
+      setState(() => _errorText = auth.messageForError(e));
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _sendReset() async {
+    final email = _emailController.text.trim();
+    if (!email.contains('@')) {
+      setState(() {
+        _infoText = null;
+        _errorText = '가입한 이메일을 위에 먼저 적어 주세요.';
+      });
+      _emailFocusNode.requestFocus();
+      return;
+    }
+    setState(() {
+      _isLoading = true;
+      _errorText = null;
+      _infoText = null;
+    });
+    final auth = ref.read(authServiceProvider);
+    try {
+      await auth.sendPasswordReset(email);
+      // Firebase answers the same for unknown addresses, so don't promise more.
+      setState(
+        () => _infoText =
+            '재설정 메일을 보냈어요. 가입된 이메일이면 몇 분 안에 도착해요. 안 보이면 스팸함도 확인해 주세요.',
+      );
     } on FirebaseAuthException catch (e) {
       setState(() => _errorText = auth.messageForError(e));
     } finally {
@@ -155,6 +187,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       validator: (v) =>
                           (v == null || v.length < 6) ? '6자 이상 입력하세요' : null,
                     ),
+                    if (!_isSignUp)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _isLoading ? null : _sendReset,
+                          child: const Text('비밀번호를 잊었어요'),
+                        ),
+                      ),
+                    if (_infoText != null) ...[
+                      const SizedBox(height: 12),
+                      Text(_infoText!),
+                    ],
                     if (_errorText != null) ...[
                       const SizedBox(height: 12),
                       Text(
@@ -179,7 +223,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     TextButton(
                       onPressed: _isLoading
                           ? null
-                          : () => setState(() => _isSignUp = !_isSignUp),
+                          : () => setState(() {
+                              _isSignUp = !_isSignUp;
+                              _errorText = null;
+                              _infoText = null;
+                            }),
                       child: Text(_isSignUp ? '이미 계정이 있어요' : '계정이 없어요, 회원가입'),
                     ),
                   ],

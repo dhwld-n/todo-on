@@ -153,9 +153,11 @@ class _AuthGate extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authStateProvider);
     return authState.when(
-      data: (user) => user == null
-          ? const LoginScreen()
-          : const UpdateChecker(child: HomeScreen()),
+      // Logged-out screens check for updates too: otherwise someone locked
+      // out of an old build never hears about the fix that lets them back in.
+      data: (user) => UpdateChecker(
+        child: user == null ? const LoginScreen() : const HomeScreen(),
+      ),
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (e, _) => Scaffold(body: Center(child: Text('오류: $e'))),

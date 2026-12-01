@@ -81,6 +81,8 @@ class AuthService {
         return '이미 가입된 이메일이에요.';
       case 'weak-password':
         return '비밀번호는 6자 이상이어야 해요.';
+      case 'too-many-requests':
+        return '요청이 너무 많았어요. 잠시 뒤에 다시 해주세요.';
       default:
         return e.message ?? '알 수 없는 오류가 발생했어요.';
     }
