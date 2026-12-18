@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_on/models/category.dart';
 import 'package:todo_on/models/todo_item.dart';
 import 'package:todo_on/providers/providers.dart';
 import 'package:todo_on/services/firestore_service.dart';
@@ -10,7 +11,11 @@ class _FakeTodos extends Fake implements FirestoreService {
   final archived = <String>[];
   final deleted = <String>[];
   final takenOut = <String>[];
+  final added = <TodoItem>[];
   DateTime? takenOutOn;
+
+  @override
+  Future<void> addTodo(TodoItem todo) async => added.add(todo);
 
   @override
   Future<void> archiveTodos(Iterable<String> todoIds) async =>
@@ -61,7 +66,16 @@ Future<_FakeTodos> _pump(WidgetTester tester) async {
       overrides: [
         firestoreServiceProvider.overrideWithValue(service),
         todosProvider.overrideWith((ref) => Stream.value(_todos)),
-        categoriesProvider.overrideWith((ref) => Stream.value(const [])),
+        categoriesProvider.overrideWith(
+          (ref) => Stream.value(const [
+            TodoCategory(
+              id: 'books',
+              name: '읽을 책',
+              colorValue: 0xFF78909C,
+              order: 0,
+            ),
+          ]),
+        ),
         selectedDateProvider.overrideWith((ref) => day),
       ],
       child: MaterialApp(home: Scaffold(body: ArchivePane())),
@@ -136,5 +150,29 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '지우기'));
     await tester.pumpAndSettle();
     expect(service.deleted, ['b']);
+  });
+
+  testWidgets('a new todo can be written straight into 보관함', (tester) async {
+    final service = await _pump(tester);
+    await tester.tap(find.byTooltip('새 할 일'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('보관함에 추가'), findsOneWidget);
+    // No day in 보관함, so nothing that needs one.
+    expect(find.text('하루만'), findsNothing);
+    expect(find.text('알림'), findsNothing);
+
+    await tester.enterText(find.widgetWithText(TextField, '할 일'), '데미안');
+    await tester.tap(find.text('읽을 책'));
+    await tester.pump();
+    await tester.tap(find.text('추가'));
+    await tester.pumpAndSettle();
+
+    final todo = service.added.single;
+    expect(todo.title, '데미안');
+    expect(todo.categoryId, 'books');
+    expect(todo.dueDate, isNull);
+    expect(archivedTodos([todo]), [todo]);
+    expect(find.text('보관함에 추가'), findsNothing);
   });
 }

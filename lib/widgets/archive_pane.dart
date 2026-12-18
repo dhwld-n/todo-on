@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import '../models/category.dart';
 import '../models/todo_item.dart';
 import '../providers/providers.dart';
+import 'add_todo_sheet.dart';
+import 'paper.dart';
 
 /// Todos in 보관함: no day of their own. Repeats always have one (their
 /// start), so they never land here.
@@ -13,8 +15,8 @@ List<TodoItem> archivedTodos(List<TodoItem> todos) => [
     if (t.dueDate == null && !t.isRepeating) t,
 ];
 
-/// The 보관함 tab: take todos out onto a day picked then, or put some of
-/// the calendar's selected day's todos in.
+/// The 보관함 tab: take todos out onto a day picked then, write new ones
+/// straight in, or put some of the calendar's selected day's todos in.
 class ArchivePane extends ConsumerStatefulWidget {
   const ArchivePane({super.key});
 
@@ -137,7 +139,7 @@ class _ArchivePaneState extends ConsumerState<ArchivePane> {
         : archivedTodos(todos);
     final empty = _puttingIn
         ? '이 날은 보관함에 넣을 할 일이 없어요.\n(반복하는 할 일은 넣을 수 없어요)'
-        : '보관함이 비어 있어요.\n위의 "할 일 넣기"로 넣어보세요.';
+        : '보관함이 비어 있어요.\n위의 +로 새로 적거나 "할 일 넣기"로 넣어보세요.';
     final hasPicks = _picked.isNotEmpty && !_busy;
     final titleStyle = Theme.of(
       context,
@@ -177,9 +179,24 @@ class _ArchivePaneState extends ConsumerState<ArchivePane> {
                 : Row(
                     children: [
                       Expanded(child: Text('보관함', style: titleStyle)),
+                      // The same + as a category's: write a new one here.
+                      PaperIconButton(
+                        icon: Icons.add,
+                        tooltip: '새 할 일',
+                        size: 28,
+                        iconSize: 16,
+                        onPressed: _busy
+                            ? null
+                            : () => showAddEditTodoSheet(
+                                context,
+                                ref,
+                                archive: true,
+                              ),
+                      ),
+                      const SizedBox(width: 4),
                       TextButton.icon(
                         onPressed: _busy ? null : () => _switch(true),
-                        icon: const Icon(Icons.add, size: 18),
+                        icon: const Icon(Icons.move_to_inbox, size: 18),
                         label: const Text('할 일 넣기'),
                       ),
                     ],

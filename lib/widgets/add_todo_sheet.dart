@@ -15,6 +15,7 @@ Future<void> showAddEditTodoSheet(
   TodoItem? existing,
   DateTime? initialDate,
   String? initialCategoryId,
+  bool archive = false,
 }) {
   return showModalBottomSheet(
     context: context,
@@ -37,6 +38,7 @@ Future<void> showAddEditTodoSheet(
           existing: existing,
           initialDate: initialDate,
           initialCategoryId: initialCategoryId,
+          archive: archive,
         ),
       ),
     ),
@@ -96,11 +98,16 @@ class AddEditTodoSheet extends ConsumerStatefulWidget {
   final TodoItem? existing;
   final DateTime? initialDate;
   final String? initialCategoryId;
+
+  /// A new todo for 보관함: no day, so no repeat or reminder, and its
+  /// category is picked here rather than coming from where it was opened.
+  final bool archive;
   const AddEditTodoSheet({
     super.key,
     this.existing,
     this.initialDate,
     this.initialCategoryId,
+    this.archive = false,
   });
 
   @override
@@ -329,7 +336,9 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
         title: title,
         categoryId: _categoryId,
         isDone: false,
-        dueDate: weekdays.isEmpty && monthDays.isEmpty
+        dueDate: widget.archive
+            ? null
+            : weekdays.isEmpty && monthDays.isEmpty
             ? _dueDate
             : _repeatStart,
         createdAt: DateTime.now(),
@@ -388,7 +397,11 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
                     child: Highlighted(
                       color: Diary.marker(context),
                       child: Text(
-                        widget.existing == null ? '할 일 추가' : '할 일 수정',
+                        widget.existing != null
+                            ? '할 일 수정'
+                            : widget.archive
+                            ? '보관함에 추가'
+                            : '할 일 추가',
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
@@ -449,80 +462,100 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
                 ),
               ),
             ],
-            const SizedBox(height: 12),
-            SegmentedButton<_Repeat>(
-              segments: const [
-                ButtonSegment(value: _Repeat.once, label: Text('하루만')),
-                ButtonSegment(value: _Repeat.weekly, label: Text('요일마다')),
-                ButtonSegment(value: _Repeat.monthly, label: Text('매달 날짜')),
-              ],
-              selected: {_repeat},
-              showSelectedIcon: false,
-              onSelectionChanged: (s) => _setRepeat(s.single),
-            ),
-            if (_repeat != _Repeat.once) ...[
-              const SizedBox(height: 8),
+            if (widget.archive) ...[
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  for (
-                    var i = 1;
-                    i <= (_repeat == _Repeat.weekly ? 7 : 31);
-                    i++
-                  )
-                    _DayToggle(
-                      label: _repeat == _Repeat.weekly
-                          ? _weekdayNames[i - 1]
-                          : '$i',
-                      selected:
-                          (_repeat == _Repeat.weekly ? _weekdays : _monthDays)
-                              .contains(i),
-                      onTap: () => setState(() {
-                        final set = _repeat == _Repeat.weekly
-                            ? _weekdays
-                            : _monthDays;
-                        if (!set.remove(i)) set.add(i);
-                      }),
+                  for (final c
+                      in ref.watch(categoriesProvider).value ??
+                          const <TodoCategory>[])
+                    ChoiceChip(
+                      label: Text(c.name),
+                      showCheckmark: false,
+                      selected: _categoryId == c.id,
+                      onSelected: (on) =>
+                          setState(() => _categoryId = on ? c.id : null),
                     ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Text(
-                _repeatSummary(),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  const Icon(Icons.date_range, size: 18),
-                  const SizedBox(width: 6),
-                  const Text('기간'),
-                  const SizedBox(width: 8),
-                  _PeriodButton(
-                    label: _dayLabel(_repeatStart),
-                    tooltip: '시작하는 날',
-                    onPressed: _pickRepeatStart,
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6),
-                    child: Text('~'),
-                  ),
-                  _PeriodButton(
-                    label: _repeatEnd == null ? '계속' : _dayLabel(_repeatEnd!),
-                    tooltip: '끝나는 날',
-                    onPressed: _pickRepeatEnd,
-                  ),
-                  if (_repeatEnd != null)
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 18),
-                      tooltip: '끝나는 날 없애기',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => setState(() => _repeatEnd = null),
-                    ),
+            ] else ...[
+              const SizedBox(height: 12),
+              SegmentedButton<_Repeat>(
+                segments: const [
+                  ButtonSegment(value: _Repeat.once, label: Text('하루만')),
+                  ButtonSegment(value: _Repeat.weekly, label: Text('요일마다')),
+                  ButtonSegment(value: _Repeat.monthly, label: Text('매달 날짜')),
                 ],
+                selected: {_repeat},
+                showSelectedIcon: false,
+                onSelectionChanged: (s) => _setRepeat(s.single),
               ),
-              ..._upcomingDays(context),
+              if (_repeat != _Repeat.once) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (
+                      var i = 1;
+                      i <= (_repeat == _Repeat.weekly ? 7 : 31);
+                      i++
+                    )
+                      _DayToggle(
+                        label: _repeat == _Repeat.weekly
+                            ? _weekdayNames[i - 1]
+                            : '$i',
+                        selected:
+                            (_repeat == _Repeat.weekly ? _weekdays : _monthDays)
+                                .contains(i),
+                        onTap: () => setState(() {
+                          final set = _repeat == _Repeat.weekly
+                              ? _weekdays
+                              : _monthDays;
+                          if (!set.remove(i)) set.add(i);
+                        }),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _repeatSummary(),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.date_range, size: 18),
+                    const SizedBox(width: 6),
+                    const Text('기간'),
+                    const SizedBox(width: 8),
+                    _PeriodButton(
+                      label: _dayLabel(_repeatStart),
+                      tooltip: '시작하는 날',
+                      onPressed: _pickRepeatStart,
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: Text('~'),
+                    ),
+                    _PeriodButton(
+                      label: _repeatEnd == null ? '계속' : _dayLabel(_repeatEnd!),
+                      tooltip: '끝나는 날',
+                      onPressed: _pickRepeatEnd,
+                    ),
+                    if (_repeatEnd != null)
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 18),
+                        tooltip: '끝나는 날 없애기',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _repeatEnd = null),
+                      ),
+                  ],
+                ),
+                ..._upcomingDays(context),
+              ],
             ],
             // A repeat follows its days; only a one-day todo moves by date.
             if (widget.existing != null && _repeat == _Repeat.once) ...[
@@ -567,29 +600,30 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
               ),
             ],
             const SizedBox(height: 8),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.notifications_none),
-              title: const Text('알림'),
-              subtitle: const Text('그 시간에 폰 잠금 화면과 알림창에 소리 없이 떠요'),
-              onTap: _pickRemindTime,
-              trailing: _remindMinutes == null
-                  ? TextButton(
-                      onPressed: _pickRemindTime,
-                      child: const Text('시간 정하기'),
-                    )
-                  : InputChip(
-                      label: Text(
-                        TimeOfDay(
-                          hour: _remindMinutes! ~/ 60,
-                          minute: _remindMinutes! % 60,
-                        ).format(context),
+            if (!widget.archive)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.notifications_none),
+                title: const Text('알림'),
+                subtitle: const Text('그 시간에 폰 잠금 화면과 알림창에 소리 없이 떠요'),
+                onTap: _pickRemindTime,
+                trailing: _remindMinutes == null
+                    ? TextButton(
+                        onPressed: _pickRemindTime,
+                        child: const Text('시간 정하기'),
+                      )
+                    : InputChip(
+                        label: Text(
+                          TimeOfDay(
+                            hour: _remindMinutes! ~/ 60,
+                            minute: _remindMinutes! % 60,
+                          ).format(context),
+                        ),
+                        onPressed: _pickRemindTime,
+                        deleteButtonTooltipMessage: '알림 끄기',
+                        onDeleted: () => setState(() => _remindMinutes = null),
                       ),
-                      onPressed: _pickRemindTime,
-                      deleteButtonTooltipMessage: '알림 끄기',
-                      onDeleted: () => setState(() => _remindMinutes = null),
-                    ),
-            ),
+              ),
             Builder(
               builder: (context) {
                 final inPrivateCategory = _categoryIsPrivate(
