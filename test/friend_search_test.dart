@@ -26,6 +26,7 @@ class _FakePeople extends Fake implements FirestoreService {
   };
   final profile = StreamController<Map<String, dynamic>?>.broadcast();
   final followed = <String>[];
+  final unfollowed = <String>[];
 
   @override
   Future<bool> claimHandle(
@@ -55,9 +56,29 @@ class _FakePeople extends Fake implements FirestoreService {
 
   @override
   Future<void> followUser(String targetUid) async => followed.add(targetUid);
+
+  @override
+  Future<void> unfollowUser(String targetUid) async =>
+      unfollowed.add(targetUid);
+
+  @override
+  Future<FoundPerson?> findPerson(String personUid) async =>
+      handles.values.where((p) => p.uid == personUid).firstOrNull;
 }
 
-Future<_FakePeople> _pump(WidgetTester tester, {String? myHandle}) async {
+/// Profiles I can read: friends, and people who asked me.
+const _profiles = {
+  'u_sora': {'nickname': '소라'},
+  'u_garam': {'nickname': '가람', 'handle': 'garam'},
+  'u_garamk': {'nickname': '김가람', 'handle': 'garam.k'},
+};
+
+Future<_FakePeople> _pump(
+  WidgetTester tester, {
+  String? myHandle,
+  FriendLists lists = const (friends: ['u_sora'], incoming: [], outgoing: []),
+  Widget pane = const AddFriendPane(),
+}) async {
   tester.view.physicalSize = const Size(500, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -71,12 +92,13 @@ Future<_FakePeople> _pump(WidgetTester tester, {String? myHandle}) async {
           yield {'nickname': '지우', 'handle': ?myHandle};
           yield* service.profile.stream;
         }),
-        followingProvider.overrideWith((ref) => Stream.value(['u_sora'])),
+        followingProvider.overrideWith((ref) => Stream.value(lists.friends)),
+        friendListsProvider.overrideWith((ref) => Stream.value(lists)),
         friendProfileProvider.overrideWith(
-          (ref, uid) => Stream.value({'nickname': '소라'}),
+          (ref, uid) => Stream.value(_profiles[uid]),
         ),
       ],
-      child: const MaterialApp(home: Scaffold(body: AddFriendPane())),
+      child: MaterialApp(home: Scaffold(body: pane)),
     ),
   );
   await tester.pumpAndSettle();
@@ -102,9 +124,10 @@ void main() {
 
     expect(find.text('@garam'), findsOneWidget);
     expect(find.text('@garam.k'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, '추가').first);
+    await tester.tap(find.widgetWithText(FilledButton, '친구 요청').first);
     await tester.pumpAndSettle();
     expect(service.followed, ['u_garam']);
+    expect(find.text('가람님에게 친구 요청을 보냈어요'), findsOneWidget);
   });
 
   testWidgets('search by exact nickname; a friend already shows as 친구', (
@@ -116,7 +139,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('@sora'), findsOneWidget);
     expect(find.text('친구'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, '추가'), findsNothing);
+    expect(find.widgetWithText(FilledButton, '친구 요청'), findsNothing);
   });
 
   testWidgets('nobody found says so', (tester) async {
@@ -166,5 +189,138 @@ void main() {
     expect(service.handles['jiwoo']!.uid, 'me');
     expect(find.text('@jiwoo'), findsOneWidget);
     expect(find.text('바꾸기'), findsOneWidget);
+  });
+
+  test('a friend takes both sides; one side alone is a request', () async {
+    final following = StreamController<List<String>>();
+    final followers = StreamController<List<String>>();
+    final seen = <FriendLists>[];
+    final sub = friendListsFrom(
+      following.stream,
+      followers.stream,
+    ).listen(seen.add);
+
+    following.add(['u_sora', 'u_garam']);
+    await Future<void>.delayed(Duration.zero);
+    expect(seen, isEmpty, reason: 'waits for both lists');
+
+    followers.add(['u_sora', 'u_mallory']);
+    await Future<void>.delayed(Duration.zero);
+    expect(seen.last.friends, ['u_sora']);
+    expect(seen.last.incoming, ['u_mallory']);
+    expect(seen.last.outgoing, ['u_garam']);
+
+    followers.add(['u_sora', 'u_mallory', 'u_garam']);
+    await Future<void>.delayed(Duration.zero);
+    expect(seen.last.friends, ['u_sora', 'u_garam']);
+    expect(seen.last.outgoing, isEmpty);
+
+    await sub.cancel();
+    expect(following.hasListener, isFalse);
+    expect(followers.hasListener, isFalse);
+  });
+
+  testWidgets('a friend request waits above my friends: accept or decline', (
+    tester,
+  ) async {
+    final service = await _pump(
+      tester,
+      pane: const FriendsPane(),
+      lists: (
+        friends: const ['u_sora'],
+        incoming: const ['u_garam', 'u_garamk'],
+        outgoing: const [],
+      ),
+    );
+    expect(find.text('가람'), findsOneWidget);
+    expect(find.text('@garam'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('받은 친구 요청')).dy,
+      lessThan(tester.getTopLeft(find.text('내 친구')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('김가람')).dy,
+      lessThan(tester.getTopLeft(find.text('소라')).dy),
+    );
+
+    await tester.tap(find.byTooltip('수락').first);
+    await tester.tap(find.byTooltip('거절').last);
+    await tester.pump();
+    expect(service.followed, ['u_garam']);
+    expect(service.unfollowed, ['u_garamk']);
+  });
+
+  testWidgets('no requests: just my friends, no request heading', (
+    tester,
+  ) async {
+    await _pump(tester, pane: const FriendsPane());
+    expect(find.text('받은 친구 요청'), findsNothing);
+    expect(find.text('소라'), findsOneWidget);
+    expect(find.byTooltip('친구 삭제'), findsOneWidget);
+  });
+
+  testWidgets('search shows who asked me and who I asked', (tester) async {
+    final service = await _pump(
+      tester,
+      lists: (
+        friends: const ['u_sora'],
+        incoming: const ['u_garam'],
+        outgoing: const ['u_garamk'],
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'gar');
+    await tester.tap(find.widgetWithText(FilledButton, '검색'));
+    await tester.pumpAndSettle();
+
+    final asked = find.ancestor(
+      of: find.text('@garam.k').first,
+      matching: find.byType(ListTile),
+    );
+    expect(
+      find.descendant(of: asked, matching: find.text('요청됨')),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '수락'));
+    await tester.pumpAndSettle();
+    expect(service.followed, ['u_garam']);
+    expect(find.text('가람님과 친구가 됐어요'), findsOneWidget);
+  });
+
+  testWidgets('requests I sent are listed, named, and can be taken back', (
+    tester,
+  ) async {
+    final service = await _pump(
+      tester,
+      lists: (
+        friends: const ['u_sora'],
+        incoming: const [],
+        outgoing: const ['u_garamk', 'u_nohandle'],
+      ),
+    );
+    expect(find.text('보낸 요청'), findsOneWidget);
+    expect(find.text('김가람'), findsOneWidget);
+    expect(find.text('u_nohand'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, '취소').first);
+    await tester.pump();
+    expect(service.unfollowed, ['u_garamk']);
+  });
+
+  testWidgets("a code from someone who asked me accepts them", (tester) async {
+    final service = await _pump(
+      tester,
+      lists: (
+        friends: const [],
+        incoming: const ['u_garam'],
+        outgoing: const [],
+      ),
+    );
+    await tester.tap(find.text('친구 코드'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'u_garam');
+    await tester.tap(find.widgetWithText(FilledButton, '요청'));
+    await tester.pumpAndSettle();
+    expect(service.followed, ['u_garam']);
+    expect(find.text('친구가 됐어요'), findsOneWidget);
   });
 }

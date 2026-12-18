@@ -13,46 +13,58 @@ import 'paper.dart';
 /// How I add a friend: find them by ID/nickname, or swap friend codes.
 enum AddFriendBy { search, code }
 
-/// My friends. Adding one has its own tab, [AddFriendPane].
+/// My friends, under the friend requests waiting on me. Adding one has
+/// its own tab, [AddFriendPane].
 class FriendsPane extends ConsumerWidget {
   const FriendsPane({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final followingAsync = ref.watch(followingProvider);
+    final incoming =
+        ref.watch(friendListsProvider).value?.incoming ?? const <String>[];
+    Widget title(String text) => SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+          text,
+          style: Theme.of(
+            context,
+          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+    Widget tiles(List<String> uids, {bool request = false}) =>
+        SliverList.separated(
+          itemCount: uids.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 8),
+          itemBuilder: (context, index) =>
+              _FriendTile(uid: uids[index], request: request),
+        );
+    Widget fill(Widget child) =>
+        SliverFillRemaining(hasScrollBody: false, child: Center(child: child));
+
     return Padding(
       padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '내 친구',
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: followingAsync.when(
-              data: (uids) {
-                if (uids.isEmpty) {
-                  return Center(
-                    child: Text(
+      child: CustomScrollView(
+        slivers: [
+          if (incoming.isNotEmpty) ...[
+            title('받은 친구 요청'),
+            tiles(incoming, request: true),
+            const SliverToBoxAdapter(child: SizedBox(height: 20)),
+          ],
+          title('내 친구'),
+          followingAsync.when(
+            data: (uids) => uids.isEmpty
+                ? fill(
+                    Text(
                       '아직 친구가 없어요. 친구 추가 탭에서 찾아보세요.',
                       style: TextStyle(color: Theme.of(context).disabledColor),
                     ),
-                  );
-                }
-                return ListView.separated(
-                  itemCount: uids.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) =>
-                      _FriendTile(uid: uids[index]),
-                );
-              },
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('오류: $e')),
-            ),
+                  )
+                : tiles(uids),
+            loading: () => fill(const CircularProgressIndicator()),
+            error: (e, _) => fill(Text('오류: $e')),
           ),
         ],
       ),
@@ -74,6 +86,8 @@ class _AddFriendPaneState extends ConsumerState<AddFriendPane> {
   @override
   Widget build(BuildContext context) {
     final myUid = ref.watch(authStateProvider).value?.uid ?? '';
+    final outgoing =
+        ref.watch(friendListsProvider).value?.outgoing ?? const <String>[];
     final titleStyle = Theme.of(
       context,
     ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700);
@@ -165,6 +179,12 @@ class _AddFriendPaneState extends ConsumerState<AddFriendPane> {
               ),
               const SizedBox(height: 8),
               _AddFriendRow(myUid: myUid),
+            ],
+            if (outgoing.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Text('보낸 요청', style: titleStyle),
+              const SizedBox(height: 4),
+              for (final uid in outgoing) _SentRequestTile(uid: uid),
             ],
           ],
         ),
@@ -340,13 +360,16 @@ class _SearchPeopleState extends ConsumerState<_SearchPeople> {
     }
   }
 
-  Future<void> _add(FoundPerson person) async {
+  Future<void> _add(FoundPerson person, {required bool accept}) async {
     setState(() => _adding.add(person.uid));
     try {
       await ref.read(firestoreServiceProvider)?.followUser(person.uid);
       if (mounted) {
+        final name = _nameOf(person);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${_nameOf(person)}님을 친구로 추가했어요')),
+          SnackBar(
+            content: Text(accept ? '$name님과 친구가 됐어요' : '$name님에게 친구 요청을 보냈어요'),
+          ),
         );
       }
     } catch (_) {
@@ -360,12 +383,28 @@ class _SearchPeopleState extends ConsumerState<_SearchPeople> {
     }
   }
 
-  static String _nameOf(FoundPerson person) =>
-      person.nickname.isEmpty ? '@${person.handle}' : person.nickname;
+  Widget _actionFor(
+    FoundPerson person,
+    List<String> friends,
+    FriendLists? lists,
+  ) {
+    if (friends.contains(person.uid)) return const Text('친구');
+    if (lists?.outgoing.contains(person.uid) ?? false) {
+      return const Text('요청됨');
+    }
+    final accept = lists?.incoming.contains(person.uid) ?? false;
+    return FilledButton.tonal(
+      onPressed: _adding.contains(person.uid)
+          ? null
+          : () => _add(person, accept: accept),
+      child: Text(accept ? '수락' : '친구 요청'),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final friends = ref.watch(followingProvider).value ?? const <String>[];
+    final lists = ref.watch(friendListsProvider).value;
     final found = _found;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -417,14 +456,7 @@ class _SearchPeopleState extends ConsumerState<_SearchPeople> {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                     title: Text(_nameOf(person)),
                     subtitle: Text('@${person.handle}'),
-                    trailing: friends.contains(person.uid)
-                        ? const Text('친구')
-                        : FilledButton.tonal(
-                            onPressed: _adding.contains(person.uid)
-                                ? null
-                                : () => _add(person),
-                            child: const Text('추가'),
-                          ),
+                    trailing: _actionFor(person, friends, lists),
                   ),
               ],
             ),
@@ -463,13 +495,15 @@ class _AddFriendRowState extends ConsumerState<_AddFriendRow> {
       return;
     }
     setState(() => _adding = true);
+    final accept =
+        ref.read(friendListsProvider).value?.incoming.contains(code) ?? false;
     try {
       await ref.read(firestoreServiceProvider)?.followUser(code);
       _controller.clear();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('친구를 추가했어요')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(accept ? '친구가 됐어요' : '친구 요청을 보냈어요')),
+        );
       }
     } catch (_) {
       if (mounted) {
@@ -506,9 +540,34 @@ class _AddFriendRowState extends ConsumerState<_AddFriendRow> {
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('추가'),
+              : const Text('요청'),
         ),
       ],
+    );
+  }
+}
+
+String _nameOf(FoundPerson person) =>
+    person.nickname.isEmpty ? '@${person.handle}' : person.nickname;
+
+/// A request I sent that's waiting on them. Their profile is closed until
+/// they accept, so the name comes from their public ID card.
+class _SentRequestTile extends ConsumerWidget {
+  final String uid;
+
+  const _SentRequestTile({required this.uid});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final card = ref.watch(personCardProvider(uid)).value;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      title: Text(card == null ? displayNameFor(null, uid) : _nameOf(card)),
+      subtitle: card == null ? null : Text('@${card.handle}'),
+      trailing: TextButton(
+        onPressed: () => ref.read(firestoreServiceProvider)?.unfollowUser(uid),
+        child: const Text('취소'),
+      ),
     );
   }
 }
@@ -516,7 +575,10 @@ class _AddFriendRowState extends ConsumerState<_AddFriendRow> {
 class _FriendTile extends ConsumerWidget {
   final String uid;
 
-  const _FriendTile({required this.uid});
+  /// Someone who added me, waiting on my answer.
+  final bool request;
+
+  const _FriendTile({required this.uid, this.request = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -524,6 +586,11 @@ class _FriendTile extends ConsumerWidget {
     final profile = profileAsync.value;
     final displayText = displayNameFor(profile, uid);
     final bio = (profile?['bio'] as String?)?.trim();
+    final handle = profile?['handle'] as String?;
+    // Who's asking matters more than their bio.
+    final subtitle = request
+        ? (handle == null ? null : '@$handle')
+        : (bio == null || bio.isEmpty ? null : bio);
     final photoBase64 = profile?['photoBase64'] as String?;
 
     return Material(
@@ -539,18 +606,38 @@ class _FriendTile extends ConsumerWidget {
           initial: displayText.isNotEmpty ? displayText[0] : '?',
         ),
         title: Text(displayText),
-        subtitle: (bio != null && bio.isNotEmpty)
-            ? Text(bio, maxLines: 1, overflow: TextOverflow.ellipsis)
-            : null,
-        trailing: IconButton(
-          icon: const Icon(Icons.person_remove_outlined, size: 18),
-          tooltip: '친구 삭제',
-          onPressed: () =>
-              ref.read(firestoreServiceProvider)?.unfollowUser(uid),
-        ),
-        onTap: () => Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => FriendDetailScreen(uid: uid))),
+        subtitle: subtitle == null
+            ? null
+            : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: request
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18),
+                    tooltip: '거절',
+                    onPressed: () =>
+                        ref.read(firestoreServiceProvider)?.unfollowUser(uid),
+                  ),
+                  IconButton.filledTonal(
+                    icon: const Icon(Icons.check, size: 18),
+                    tooltip: '수락',
+                    onPressed: () =>
+                        ref.read(firestoreServiceProvider)?.followUser(uid),
+                  ),
+                ],
+              )
+            : IconButton(
+                icon: const Icon(Icons.person_remove_outlined, size: 18),
+                tooltip: '친구 삭제',
+                onPressed: () =>
+                    ref.read(firestoreServiceProvider)?.unfollowUser(uid),
+              ),
+        onTap: request
+            ? null
+            : () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => FriendDetailScreen(uid: uid)),
+              ),
       ),
     );
   }

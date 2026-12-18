@@ -353,6 +353,11 @@ class _ModeTabRail extends ConsumerWidget {
               icon: Icons.people_outline,
               label: '친구',
               selected: mode == ContentMode.friends,
+              showBadge: ref.watch(
+                friendListsProvider.select(
+                  (lists) => lists.value?.incoming.isNotEmpty ?? false,
+                ),
+              ),
               onTap: () => ref.read(contentModeProvider.notifier).state =
                   ContentMode.friends,
             ),
@@ -580,6 +585,11 @@ class _ModeBottomNav extends ConsumerWidget {
                 icon: Icons.people_outline,
                 label: '친구',
                 selected: mode == ContentMode.friends,
+                showBadge: ref.watch(
+                  friendListsProvider.select(
+                    (lists) => lists.value?.incoming.isNotEmpty ?? false,
+                  ),
+                ),
                 onTap: () => ref.read(contentModeProvider.notifier).state =
                     ContentMode.friends,
               ),

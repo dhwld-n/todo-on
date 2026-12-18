@@ -79,7 +79,6 @@ class TodoMateApp extends ConsumerWidget {
       if (uid != null && previous?.value?.uid != uid) {
         final service = FirestoreService(uid);
         service.backfillTodoCategoryPrivacy();
-        service.backfillMutualFollows();
         service.backfillNicknameFromAuth(next.value?.displayName);
       }
       // Signed out: this phone stops reminding of that account's todos.

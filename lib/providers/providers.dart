@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -318,11 +318,29 @@ final updateInfoProvider = FutureProvider<UpdateInfo?>((ref) {
 /// the tab-rail badge, but the item itself stays until they actually update).
 final updateSeenProvider = StateProvider<bool>((ref) => false);
 
+/// My friends: we both added each other ([FirestoreService.watchFriendLists]).
 final followingProvider = StreamProvider<List<String>>((ref) {
   final service = ref.watch(firestoreServiceProvider);
   if (service == null) return const Stream.empty();
-  return service.watchFollowing();
+  return service
+      .watchFriendLists()
+      .map((lists) => lists.friends)
+      .distinct(listEquals);
 });
+
+/// Friends plus requests either way, for the friend tabs.
+final friendListsProvider = StreamProvider<FriendLists>((ref) {
+  final service = ref.watch(firestoreServiceProvider);
+  if (service == null) return const Stream.empty();
+  return service.watchFriendLists();
+});
+
+/// The public ID card of someone I asked, since their profile only opens
+/// once they accept.
+final personCardProvider = FutureProvider.autoDispose
+    .family<FoundPerson?, String>((ref, uid) {
+      return ref.watch(firestoreServiceProvider)?.findPerson(uid);
+    });
 
 final friendProfileProvider = StreamProvider.autoDispose
     .family<Map<String, dynamic>?, String>((ref, friendUid) {

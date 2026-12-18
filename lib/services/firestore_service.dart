@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/category.dart';
@@ -722,6 +724,22 @@ class FirestoreService {
     return byUid.values.toList();
   }
 
+  /// [personUid]'s public ID card, if they made one: names someone I asked,
+  /// whose profile stays closed until they accept.
+  Future<FoundPerson?> findPerson(String personUid) async {
+    final snap = await _handles
+        .where('uid', isEqualTo: personUid)
+        .limit(1)
+        .get();
+    if (snap.docs.isEmpty) return null;
+    final doc = snap.docs.first;
+    return FoundPerson(
+      uid: personUid,
+      handle: doc.data()['handle'] as String? ?? doc.id,
+      nickname: doc.data()['nickname'] as String? ?? '',
+    );
+  }
+
   Future<void> saveThemeMode(String themeMode) {
     return _profile.set({'themeMode': themeMode}, SetOptions(merge: true));
   }
@@ -741,60 +759,33 @@ class FirestoreService {
   CollectionReference<Map<String, dynamic>> get _followers =>
       _db.collection('users').doc(uid).collection('followers');
 
-  Stream<List<String>> watchFollowing() {
-    return _following.snapshots().map(
-      (snap) => snap.docs.map((d) => d.id).toList(),
-    );
+  /// My friends and friend requests. Adding someone puts them in my own
+  /// `following` (only I can write it, and it's what lets them read my
+  /// things) and me in their `followers`, the inbox of who added them.
+  /// Both of us added: friends. Only they did: a request to me. Only I did:
+  /// my request, waiting on them.
+  Stream<FriendLists> watchFriendLists() {
+    Stream<List<String>> ids(CollectionReference<Map<String, dynamic>> col) =>
+        col.snapshots().map((snap) => [for (final d in snap.docs) d.id]);
+    return friendListsFrom(ids(_following), ids(_followers));
   }
 
-  /// Friending is mutual: adding someone by their code immediately makes
-  /// both sides follow each other, so they both show up in "내 친구"
-  /// without the other person having to add the code back.
+  /// Adds [targetUid] on my side: a friend request, or the accept if they
+  /// already added me. Their side is theirs to write, so a code alone
+  /// never makes anyone my friend.
   Future<void> followUser(String targetUid) async {
     final now = Timestamp.fromDate(DateTime.now());
-    final targetDoc = _db.collection('users').doc(targetUid);
     final batch = _db.batch();
     batch.set(_following.doc(targetUid), {'addedAt': now});
-    batch.set(_followers.doc(targetUid), {'addedAt': now});
-    batch.set(targetDoc.collection('following').doc(uid), {'addedAt': now});
-    batch.set(targetDoc.collection('followers').doc(uid), {'addedAt': now});
+    batch.set(
+      _db.collection('users').doc(targetUid).collection('followers').doc(uid),
+      {'addedAt': now},
+    );
     await batch.commit();
   }
 
-  /// Relationships created before mutual following existed are still
-  /// one-directional in Firestore (that side never got the missing docs
-  /// added retroactively), which is why some friends can't read your
-  /// profile/nickname even though the add "worked". Re-runs the same
-  /// 4-way write for every friend already in my following or followers,
-  /// filling in whichever side is missing.
-  Future<void> backfillMutualFollows() async {
-    final followingSnap = await _following.get();
-    final followersSnap = await _followers.get();
-    final friendIds = {
-      ...followingSnap.docs.map((d) => d.id),
-      ...followersSnap.docs.map((d) => d.id),
-    };
-    if (friendIds.isEmpty) return;
-    final now = Timestamp.fromDate(DateTime.now());
-    final batch = _db.batch();
-    for (final friendId in friendIds) {
-      final targetDoc = _db.collection('users').doc(friendId);
-      batch.set(_following.doc(friendId), {
-        'addedAt': now,
-      }, SetOptions(merge: true));
-      batch.set(_followers.doc(friendId), {
-        'addedAt': now,
-      }, SetOptions(merge: true));
-      batch.set(targetDoc.collection('following').doc(uid), {
-        'addedAt': now,
-      }, SetOptions(merge: true));
-      batch.set(targetDoc.collection('followers').doc(uid), {
-        'addedAt': now,
-      }, SetOptions(merge: true));
-    }
-    await batch.commit();
-  }
-
+  /// Unfriends, declines a request or cancels mine: clears both sides
+  /// (the rules let each of us delete the docs that name us).
   Future<void> unfollowUser(String targetUid) async {
     final targetDoc = _db.collection('users').doc(targetUid);
     final batch = _db.batch();
@@ -841,6 +832,56 @@ class FirestoreService {
         .snapshots()
         .map((snap) => snap.docs.map(TodoCategory.fromFirestore).toList());
   }
+}
+
+/// Uids from [FirestoreService.watchFriendLists].
+typedef FriendLists = ({
+  List<String> friends,
+  List<String> incoming,
+  List<String> outgoing,
+});
+
+/// Sorts who I added ([following]) and who added me ([followers]): both is
+/// a friend, only theirs a request to me, only mine a request of mine.
+/// Emits once both have arrived, then on every change to either.
+Stream<FriendLists> friendListsFrom(
+  Stream<List<String>> following,
+  Stream<List<String>> followers,
+) {
+  List<String>? mine, theirs;
+  final out = StreamController<FriendLists>();
+  void emit() {
+    final (m, t) = (mine, theirs);
+    if (m == null || t == null) return;
+    out.add((
+      friends: [
+        for (final id in m)
+          if (t.contains(id)) id,
+      ],
+      incoming: [
+        for (final id in t)
+          if (!m.contains(id)) id,
+      ],
+      outgoing: [
+        for (final id in m)
+          if (!t.contains(id)) id,
+      ],
+    ));
+  }
+
+  final subs = <StreamSubscription<Object?>>[];
+  out.onListen = () => subs.addAll([
+    following.listen((ids) {
+      mine = ids;
+      emit();
+    }, onError: out.addError),
+    followers.listen((ids) {
+      theirs = ids;
+      emit();
+    }, onError: out.addError),
+  ]);
+  out.onCancel = () => Future.wait([for (final sub in subs) sub.cancel()]);
+  return out.stream;
 }
 
 /// Someone found by [FirestoreService.searchPeople].
