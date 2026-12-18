@@ -192,17 +192,25 @@ class FirestoreService {
     return batch.commit();
   }
 
-  /// Checks [todo] off on its day. A repeating todo keeps one done state
-  /// per day, so only that day's key goes in or out.
+  /// Checks [todo] off on its day, noting when, so checked-off todos list
+  /// in that order. A repeating todo keeps one done state (and time) per
+  /// day, so only that day's key goes in or out.
   Future<void> setDone(TodoItem todo, bool isDone) {
+    // The device's clock: a server timestamp reads null until the write
+    // lands, which would make the row jump.
+    final now = Timestamp.fromDate(DateTime.now());
     if (!todo.isRepeating) {
-      return _todos.doc(todo.id).update({'isDone': isDone});
+      return _todos.doc(todo.id).update({
+        'isDone': isDone,
+        if (isDone) 'doneAt': now,
+      });
     }
     final key = dateKeyFor(todo.dueDate!);
     return _todos.doc(todo.id).update({
       'doneDates': isDone
           ? FieldValue.arrayUnion([key])
           : FieldValue.arrayRemove([key]),
+      if (isDone) 'doneTimes.$key': now,
     });
   }
 

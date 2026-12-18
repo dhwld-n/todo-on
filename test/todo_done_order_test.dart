@@ -28,12 +28,53 @@ void main() {
       _todo('멘토링회고', 1, done: true),
       _todo('AIP 과제 002', 2),
     ]..sort(compareTodosForList);
-    expect([for (final t in list) t.title], [
-      'AIP 과제 002',
-      'AIP 과제5 제출',
-      '개인회고',
-      '멘토링회고',
-    ]);
+    expect(
+      [for (final t in list) t.title],
+      ['AIP 과제 002', 'AIP 과제5 제출', '개인회고', '멘토링회고'],
+    );
+  });
+
+  test('checked todos list in the order they were checked', () {
+    TodoItem checkedAt(String title, int order, int minute) => TodoItem(
+      id: title,
+      title: title,
+      categoryId: 'school',
+      isDone: true,
+      dueDate: _day,
+      createdAt: _day,
+      order: order,
+      doneAt: _day.add(Duration(hours: 9, minutes: minute)),
+    );
+    // A daily series, checked at 9:20 on this day (and 9:00 the next).
+    final daily = expandRepeats([
+      TodoItem(
+        id: '운동',
+        title: '운동',
+        categoryId: 'school',
+        isDone: false,
+        dueDate: _day,
+        createdAt: _day,
+        order: 0,
+        repeatWeekdays: const [1, 2, 3, 4, 5, 6, 7],
+        doneDates: const ['2026-09-28', '2026-09-29'],
+        doneTimes: {
+          '2026-09-28': _day.add(const Duration(hours: 9, minutes: 20)),
+          '2026-09-29': _day.add(const Duration(days: 1, hours: 9)),
+        },
+      ),
+    ], until: _day).single;
+    final list = [
+      checkedAt('멘토링회고', 0, 30),
+      daily,
+      _todo('AIP 과제 002', 3),
+      checkedAt('개인회고', 1, 10),
+      // Checked before check times were kept.
+      _todo('예전에 체크', 2, done: true),
+    ]..sort(compareTodosForList);
+    expect(
+      [for (final t in list) t.title],
+      ['AIP 과제 002', '예전에 체크', '개인회고', '운동', '멘토링회고'],
+    );
   });
 
   testWidgets('the day list shows unchecked todos above checked ones', (

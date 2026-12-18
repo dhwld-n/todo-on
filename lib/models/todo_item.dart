@@ -38,6 +38,11 @@ class TodoItem {
   // A quiet notification on the todo's day (each day, for a repeat) at
   // this many minutes after midnight; null = none.
   final int? remindMinutes;
+  // When it was checked off, so checked-off todos list in that order. A
+  // series keeps one per day in [doneTimes] (yyyy-MM-dd keys), and a day's
+  // copy carries that day's here. Null if checked before times were kept.
+  final DateTime? doneAt;
+  final Map<String, DateTime> doneTimes;
 
   const TodoItem({
     required this.id,
@@ -57,6 +62,8 @@ class TodoItem {
     this.repeatEnd,
     this.seriesStart,
     this.remindMinutes,
+    this.doneAt,
+    this.doneTimes = const {},
   });
 
   bool get isRepeating =>
@@ -91,6 +98,12 @@ class TodoItem {
       skipDates: list<String>('skipDates'),
       repeatEnd: (data['repeatEnd'] as Timestamp?)?.toDate(),
       remindMinutes: data['remindMinutes'] as int?,
+      doneAt: (data['doneAt'] as Timestamp?)?.toDate(),
+      doneTimes: {
+        for (final MapEntry(:key, :value)
+            in ((data['doneTimes'] as Map?) ?? const {}).entries)
+          if (key is String && value is Timestamp) key: value.toDate(),
+      },
     );
   }
 
@@ -113,6 +126,12 @@ class TodoItem {
       'skipDates': skipDates,
       'repeatEnd': repeatEnd != null ? Timestamp.fromDate(repeatEnd!) : null,
       'remindMinutes': remindMinutes,
+      'doneAt': isRepeating || doneAt == null
+          ? null
+          : Timestamp.fromDate(doneAt!),
+      'doneTimes': {
+        for (final e in doneTimes.entries) e.key: Timestamp.fromDate(e.value),
+      },
     };
   }
 
@@ -156,15 +175,25 @@ class TodoItem {
       repeatEnd: clearRepeatEnd ? null : (repeatEnd ?? this.repeatEnd),
       seriesStart: clearSeriesStart ? null : (seriesStart ?? this.seriesStart),
       remindMinutes: clearRemind ? null : (remindMinutes ?? this.remindMinutes),
+      doneAt: doneAt,
+      doneTimes: doneTimes,
     );
   }
 }
 
-/// List order within a category: what's still to do on top, checked-off
-/// ones below, each part in the order it was dragged into.
-int compareTodosForList(TodoItem a, TodoItem b) => a.isDone != b.isDone
-    ? (a.isDone ? 1 : -1)
-    : a.order.compareTo(b.order);
+/// List order within a category: what's still to do on top, in the order
+/// it was dragged into; checked-off ones below, in the order they were
+/// checked (ones checked before times were kept first, as dragged).
+int compareTodosForList(TodoItem a, TodoItem b) {
+  if (a.isDone != b.isDone) return a.isDone ? 1 : -1;
+  if (a.isDone) {
+    final byCheck = (a.doneAt?.microsecondsSinceEpoch ?? 0).compareTo(
+      b.doneAt?.microsecondsSinceEpoch ?? 0,
+    );
+    if (byCheck != 0) return byCheck;
+  }
+  return a.order.compareTo(b.order);
+}
 
 /// Every day from [start] (through [end], if given) that falls on one of
 /// [weekdays] or [monthDays], days skipped one by one included. Without an
@@ -231,6 +260,8 @@ List<TodoItem> expandRepeats(List<TodoItem> todos, {DateTime? until}) {
           repeatEnd: t.repeatEnd,
           seriesStart: start,
           remindMinutes: t.remindMinutes,
+          doneAt: t.doneTimes[key],
+          doneTimes: t.doneTimes,
         ),
       );
     }
