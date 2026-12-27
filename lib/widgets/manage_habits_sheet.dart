@@ -10,7 +10,8 @@ Future<void> showManageHabitsSheet(BuildContext context) {
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    builder: (_) => const ManageHabitsSheet(),
+    useSafeArea: true,
+    builder: (_) => const SafeArea(child: ManageHabitsSheet()),
   );
 }
 

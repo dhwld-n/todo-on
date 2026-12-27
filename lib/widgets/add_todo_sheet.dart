@@ -7,6 +7,7 @@ import '../models/category.dart';
 import '../models/todo_item.dart';
 import '../providers/providers.dart';
 import '../services/reminder_service.dart';
+import '../utils/close_own_route.dart';
 import 'paper.dart';
 
 Future<void> showAddEditTodoSheet(
@@ -20,6 +21,7 @@ Future<void> showAddEditTodoSheet(
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     // A page of the diary: paper with an inked top edge.
     backgroundColor: Theme.of(context).colorScheme.surface,
     shape: RoundedRectangleBorder(
@@ -34,11 +36,13 @@ Future<void> showAddEditTodoSheet(
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: AddEditTodoSheet(
-          existing: existing,
-          initialDate: initialDate,
-          initialCategoryId: initialCategoryId,
-          archive: archive,
+        child: SafeArea(
+          child: AddEditTodoSheet(
+            existing: existing,
+            initialDate: initialDate,
+            initialCategoryId: initialCategoryId,
+            archive: archive,
+          ),
         ),
       ),
     ),
@@ -377,7 +381,7 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
       );
       await service.updateTodo(updated);
     }
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) closeOwnRoute(context);
   }
 
   @override
@@ -420,9 +424,7 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
                         ref,
                         widget.existing!,
                       );
-                      if (deleted && context.mounted) {
-                        Navigator.of(context).pop();
-                      }
+                      if (deleted && context.mounted) closeOwnRoute(context);
                     },
                   ),
               ],

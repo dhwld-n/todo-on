@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
 
 import '../providers/providers.dart';
+import '../utils/close_own_route.dart';
 import 'paper.dart';
 import 'manage_categories_sheet.dart' show kCategoryColors;
 import 'photo_crop_dialog.dart';
@@ -199,7 +200,7 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
           bio: _bioController.text.trim(),
           photoBase64: _photoBase64,
         );
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) closeOwnRoute(context);
   }
 
   @override

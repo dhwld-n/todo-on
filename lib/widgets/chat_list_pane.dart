@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/chat_message.dart';
 import '../models/group_chat.dart';
 import '../providers/providers.dart';
+import '../utils/close_own_route.dart';
 import '../utils/display_name.dart';
 import '../screens/friend_chat_screen.dart';
 import '../screens/group_chat_screen.dart';
@@ -142,7 +143,7 @@ class _CreateGroupSheetState extends ConsumerState<_CreateGroupSheet> {
               : _nameController.text.trim(),
         );
     if (!mounted) return;
-    Navigator.of(context).pop();
+    closeOwnRoute(context);
     if (groupId != null) {
       Navigator.of(context).push(
         MaterialPageRoute(

@@ -22,7 +22,8 @@ Future<void> showManageCategoriesSheet(BuildContext context) {
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    builder: (_) => const ManageCategoriesSheet(),
+    useSafeArea: true,
+    builder: (_) => const SafeArea(child: ManageCategoriesSheet()),
   );
 }
 

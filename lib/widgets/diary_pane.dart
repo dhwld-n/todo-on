@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../models/diary_group.dart';
 import '../models/shared_diary_entry.dart';
 import '../providers/providers.dart';
+import '../utils/close_own_route.dart';
 import '../utils/display_name.dart';
 
 class DiaryPane extends ConsumerWidget {
@@ -328,7 +329,7 @@ class _CreateDiaryGroupSheetState
               : _nameController.text.trim(),
         );
     if (!mounted) return;
-    Navigator.of(context).pop();
+    closeOwnRoute(context);
     if (groupId != null) {
       ref.read(sharedDiaryGroupProvider.notifier).state = groupId;
     }

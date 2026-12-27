@@ -231,7 +231,10 @@ class TodoSelectionBar extends ConsumerWidget {
     if (ids.isEmpty) return const SizedBox.shrink();
     final day = this.day ?? DateTime.now();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      // Clear of the phone's own bottom bar, at the foot of a sheet.
+      padding:
+          const EdgeInsets.fromLTRB(16, 8, 16, 16) +
+          EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
       child: Paper(
         small: true,
         padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),

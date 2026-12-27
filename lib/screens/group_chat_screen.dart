@@ -10,6 +10,7 @@ import '../models/chat_message.dart';
 import '../models/group_chat.dart';
 import '../providers/providers.dart';
 import '../utils/chat_enter.dart';
+import '../utils/close_own_route.dart';
 import '../utils/display_name.dart';
 import '../widgets/chat_photo.dart';
 import '../widgets/member_avatar.dart';
@@ -195,7 +196,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
     );
     if (confirmed != true || !mounted) return;
     await ref.read(firestoreServiceProvider)?.leaveGroupChat(_groupId);
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) closeOwnRoute(context);
   }
 
   @override

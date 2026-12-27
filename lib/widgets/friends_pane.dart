@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/providers.dart';
 import '../screens/friend_detail_screen.dart';
 import '../services/firestore_service.dart';
+import '../utils/close_own_route.dart';
 import '../utils/display_name.dart';
 import 'paper.dart';
 
@@ -282,7 +283,7 @@ class _HandleDialogState extends ConsumerState<_HandleDialog> {
           false;
       if (!mounted) return;
       if (ok) {
-        Navigator.of(context).pop();
+        closeOwnRoute(context);
       } else {
         setState(() => _error = '이미 누가 쓰고 있는 아이디예요');
       }
