@@ -6,15 +6,6 @@
          Android allows exact alarms (otherwise they may come a bit late). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
-    <!-- Payment texts for 가계부 come from TODO on 문자 (sms_helper), which has
-         the permission to read them. Declared here, that permission would get
-         TODO on refused by Play Protect when it's installed from the download
-         page. This one is ours: only apps signed with our key can hold it. -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <permission
-        android:name="com.todoon.todo_on.PAYMENT_TEXTS"
-        android:protectionLevel="signature"/>
-    <uses-permission android:name="com.todoon.todo_on.PAYMENT_TEXTS"/>
     <application
         android:label="TODO on"
         android:name="${applicationName}"
@@ -50,14 +41,6 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/update_paths"/>
         </provider>
-        <receiver
-            android:name=".PaymentTextReceiver"
-            android:exported="true"
-            android:permission="com.todoon.todo_on.PAYMENT_TEXTS"/>
-        <service
-            android:name=".PaymentTextJob"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE"/>
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
             <intent-filter>
@@ -79,7 +62,6 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
-        <package android:name="com.todoon.todo_on.sms"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

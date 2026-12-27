@@ -1,6 +1,5 @@
 // Checks that friending in firestore.rules takes both people: a friend
-// code alone must not open anyone's todos - and that 가계부 stays its
-// owner's, friends or not. Runs against the emulator only:
+// code alone must not open anyone's todos. Runs against the emulator only:
 //
 //   firebase emulators:exec --only firestore --project demo-todo-on "node tool/friend_rules_test.mjs"
 //
@@ -68,27 +67,6 @@ const listTodos = (uid, owner) =>
       },
     },
   });
-
-// The same query as FirestoreService.watchLedgerMonth.
-const listLedger = (uid, owner) => {
-  const day = (op, stringValue) => ({
-    fieldFilter: { field: { fieldPath: 'dateKey' }, op, value: { stringValue } },
-  });
-  return call(uid, 'POST', `/users/${owner}:runQuery`, {
-    structuredQuery: {
-      from: [{ collectionId: 'ledger' }],
-      where: {
-        compositeFilter: {
-          op: 'AND',
-          filters: [
-            day('GREATER_THAN_OR_EQUAL', '2026-12-01'),
-            day('LESS_THAN_OR_EQUAL', '2026-12-31'),
-          ],
-        },
-      },
-    },
-  });
-};
 
 const followUser = (me, them) =>
   commit(me, [set(`users/${me}/following/${them}`), set(`users/${them}/followers/${me}`)]);
@@ -162,14 +140,6 @@ await expect('friends read the profile', read('sora', 'users/jiwoo'), 'allow');
 await expect('friends read shared todos', read('sora', 'users/jiwoo/todos/open'), 'allow');
 await expect('...and the shared todo list', listTodos('sora', 'jiwoo'), 'allow');
 await expect('private todos stay private', read('sora', 'users/jiwoo/todos/secret'), 'deny');
-const ledgerLine = { dateKey: '2026-12-27', category: '식비' };
-await expect('my 가계부 line is saved', commit('jiwoo', [set('users/jiwoo/ledger/l1', ledgerLine)]), 'allow');
-await expect('...and my month listed', listLedger('jiwoo', 'jiwoo'), 'allow');
-await expect("a friend can't read a line", read('sora', 'users/jiwoo/ledger/l1'), 'deny');
-await expect('...nor list the month', listLedger('sora', 'jiwoo'), 'deny');
-await expect('...nor write one', commit('sora', [set('users/jiwoo/ledger/l2', ledgerLine)]), 'deny');
-await expect('...nor delete one', commit('sora', [del('users/jiwoo/ledger/l1')]), 'deny');
-await expect('and I can delete mine', commit('jiwoo', [del('users/jiwoo/ledger/l1')]), 'allow');
 await expect(
   "a third person can't remove a friendship",
   commit('mallory', [del('users/jiwoo/following/sora')]),

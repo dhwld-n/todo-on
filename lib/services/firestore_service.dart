@@ -10,7 +10,6 @@ import '../models/diary_group.dart';
 import '../models/group_chat.dart';
 import '../models/habit.dart';
 import '../models/habit_log.dart';
-import '../models/ledger_entry.dart';
 import '../models/shared_diary_entry.dart';
 import '../models/todo_item.dart';
 import '../providers/providers.dart' show dateKeyFor;
@@ -35,9 +34,6 @@ class FirestoreService {
 
   CollectionReference<Map<String, dynamic>> get _habitLogs =>
       _db.collection('users').doc(uid).collection('habit_logs');
-
-  CollectionReference<Map<String, dynamic>> get _ledger =>
-      _db.collection('users').doc(uid).collection('ledger');
 
   DocumentReference<Map<String, dynamic>> get _profile =>
       _db.collection('users').doc(uid);
@@ -649,45 +645,6 @@ class FirestoreService {
       });
     }
     return _habitLogs.doc(docId).delete();
-  }
-
-  /// The 가계부 lines of one month ('yyyy-MM'). A month at a time, so what's
-  /// read on every start doesn't grow with the years.
-  Stream<List<LedgerEntry>> watchLedgerMonth(String month) {
-    return _ledger
-        .where('dateKey', isGreaterThanOrEqualTo: '$month-01')
-        .where('dateKey', isLessThanOrEqualTo: '$month-31')
-        .snapshots()
-        .map((snap) => snap.docs.map(LedgerEntry.fromFirestore).toList());
-  }
-
-  /// Adds [entry], or overwrites the one with its id.
-  Future<void> saveLedgerEntry(LedgerEntry entry) {
-    return _ledger.doc(entry.id).set(entry.toFirestore());
-  }
-
-  Future<void> deleteLedgerEntry(String entryId) {
-    return _ledger.doc(entryId).delete();
-  }
-
-  /// The ledger from [dateKey] on, read once.
-  Future<List<LedgerEntry>> ledgerSince(String dateKey) async {
-    final snap = await _ledger
-        .where('dateKey', isGreaterThanOrEqualTo: dateKey)
-        .get();
-    return snap.docs.map(LedgerEntry.fromFirestore).toList();
-  }
-
-  /// Adds and deletes ledger lines in one go: all of it, or none.
-  Future<void> changeLedger(List<LedgerEntry> add, List<String> remove) {
-    final batch = _db.batch();
-    for (final entry in add) {
-      batch.set(_ledger.doc(entry.id), entry.toFirestore());
-    }
-    for (final id in remove) {
-      batch.delete(_ledger.doc(id));
-    }
-    return batch.commit();
   }
 
   Stream<Map<String, dynamic>?> watchProfile() {

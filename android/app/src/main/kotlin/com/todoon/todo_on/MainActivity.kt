@@ -13,7 +13,6 @@ class UpdateFileProvider : FileProvider()
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        servePaymentTexts(applicationContext, flutterEngine)
         // In-app update: Dart downloads the apk to [apkPath], then
         // [installApk] hands it to the system installer - no browser, so no
         // hunting for the file in Downloads.

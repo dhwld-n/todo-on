@@ -21,7 +21,6 @@ import '../widgets/dday_banner.dart';
 import '../widgets/diary_pane.dart';
 import '../widgets/friends_pane.dart';
 import '../widgets/habits_pane.dart';
-import '../widgets/ledger_pane.dart';
 import '../widgets/manage_categories_sheet.dart';
 import '../widgets/profile_header.dart';
 import '../widgets/settings_dialog.dart';
@@ -47,9 +46,6 @@ class HomeScreen extends ConsumerWidget {
     final activeDate = selectedDate ?? DateTime.now();
     final calendarExpanded = ref.watch(mobileCalendarExpandedProvider);
     final isAndroid = ref.watch(isAndroidPlatformProvider);
-    final updateWaiting =
-        ref.watch(updateInfoProvider).value != null &&
-        !ref.watch(updateSeenProvider);
 
     return GridPaper24(
       child: Scaffold(
@@ -120,21 +116,12 @@ class HomeScreen extends ConsumerWidget {
               Padding(
                 // A phone fits six of these and still has room for the title.
                 padding: EdgeInsets.only(right: isWide ? 12 : 6),
-                child: Badge(
-                  // A phone's updates are in 설정; the desktop has a tab.
-                  isLabelVisible:
-                      isAndroid &&
-                      updateWaiting &&
-                      icon == Icons.settings_outlined,
-                  backgroundColor: kAccentPurple,
-                  smallSize: 9,
-                  child: PaperIconButton(
-                    icon: icon,
-                    tooltip: tooltip,
-                    onPressed: onPressed,
-                    size: isWide ? 42 : 34,
-                    iconSize: isWide ? 20 : 16,
-                  ),
+                child: PaperIconButton(
+                  icon: icon,
+                  tooltip: tooltip,
+                  onPressed: onPressed,
+                  size: isWide ? 42 : 34,
+                  iconSize: isWide ? 20 : 16,
                 ),
               ),
             const SizedBox(width: 4),
@@ -152,7 +139,6 @@ class HomeScreen extends ConsumerWidget {
                   ContentMode.addFriend => const AddFriendPane(),
                   ContentMode.archive => const ArchivePane(),
                   ContentMode.habits => const HabitsPane(),
-                  ContentMode.ledger => const LedgerPane(),
                   ContentMode.chat => const ChatListPane(),
                   ContentMode.todo => const _TodoListPane(),
                 },
@@ -411,14 +397,6 @@ class _ModeTabRail extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
             _ModeTabButton(
-              icon: Icons.account_balance_wallet_outlined,
-              label: '가계부',
-              selected: mode == ContentMode.ledger,
-              onTap: () => ref.read(contentModeProvider.notifier).state =
-                  ContentMode.ledger,
-            ),
-            const SizedBox(height: 14),
-            _ModeTabButton(
               icon: Icons.system_update_alt,
               label: '업데이트',
               selected: false,
@@ -570,6 +548,8 @@ class _ModeBottomNav extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(contentModeProvider);
+    final updateInfo = ref.watch(updateInfoProvider).value;
+    final updateSeen = ref.watch(updateSeenProvider);
     return SafeArea(
       top: false,
       child: Container(
@@ -654,11 +634,24 @@ class _ModeBottomNav extends ConsumerWidget {
             ),
             Expanded(
               child: _ModeNavItem(
-                icon: Icons.account_balance_wallet_outlined,
-                label: '가계부',
-                selected: mode == ContentMode.ledger,
-                onTap: () => ref.read(contentModeProvider.notifier).state =
-                    ContentMode.ledger,
+                icon: Icons.system_update_alt,
+                label: '업데이트',
+                selected: false,
+                showBadge: updateInfo != null && !updateSeen,
+                onTap: () async {
+                  // The startup check can be stale if a release came out
+                  // while the app was open, so check again on every tap.
+                  final info = await ref.refresh(updateInfoProvider.future);
+                  if (!context.mounted) return;
+                  if (info == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('이미 최신 버전이에요')),
+                    );
+                    return;
+                  }
+                  ref.read(updateSeenProvider.notifier).state = true;
+                  showUpdateDialog(context, info);
+                },
               ),
             ),
           ],

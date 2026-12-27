@@ -14,7 +14,6 @@ import '../models/diary_group.dart';
 import '../models/group_chat.dart';
 import '../models/habit.dart';
 import '../models/habit_log.dart';
-import '../models/ledger_entry.dart';
 import '../models/shared_diary_entry.dart';
 import '../models/todo_item.dart';
 import '../services/auth_service.dart';
@@ -77,16 +76,7 @@ final isAndroidPlatformProvider = Provider<bool>(
   (ref) => !kIsWeb && Platform.isAndroid,
 );
 
-enum ContentMode {
-  todo,
-  archive,
-  diary,
-  friends,
-  addFriend,
-  habits,
-  ledger,
-  chat,
-}
+enum ContentMode { todo, archive, diary, friends, addFriend, habits, chat }
 
 final contentModeProvider = StateProvider<ContentMode>(
   (ref) => ContentMode.todo,
@@ -102,8 +92,6 @@ final mobileCalendarExpandedProvider = StateProvider<bool>((ref) => true);
 final draggingTodoIdProvider = StateProvider<String?>((ref) => null);
 
 String dateKeyFor(DateTime date) => DateFormat('yyyy-MM-dd').format(date);
-
-String monthKeyFor(DateTime date) => DateFormat('yyyy-MM').format(date);
 
 final diaryEntryProvider = StreamProvider.autoDispose
     .family<DiaryEntry?, String>((ref, dateKey) {
@@ -321,14 +309,6 @@ final habitLogsProvider = StreamProvider<List<HabitLog>>((ref) {
   if (service == null) return const Stream.empty();
   return service.watchHabitLogs();
 });
-
-/// 가계부 lines of a month ([monthKeyFor]).
-final ledgerMonthProvider = StreamProvider.autoDispose
-    .family<List<LedgerEntry>, String>((ref, month) {
-      final service = ref.watch(firestoreServiceProvider);
-      if (service == null) return const Stream.empty();
-      return service.watchLedgerMonth(month);
-    });
 
 final updateInfoProvider = FutureProvider<UpdateInfo?>((ref) {
   return checkForUpdate();

@@ -6,7 +6,6 @@ import 'package:table_calendar/table_calendar.dart';
 
 import '../data/korean_holidays.dart';
 import '../models/category.dart';
-import '../models/ledger_entry.dart';
 import '../models/todo_item.dart';
 import '../providers/providers.dart';
 import '../theme/app_theme.dart';
@@ -56,8 +55,7 @@ class _DiaryLegendItem extends StatelessWidget {
   );
 }
 
-/// Rolls to any month; the calendar and 가계부 both show the one picked.
-void showYearMonthPicker(
+void _showYearMonthPicker(
   BuildContext context,
   WidgetRef ref,
   DateTime focusedDay,
@@ -139,15 +137,6 @@ class CalendarSidebar extends ConsumerWidget {
       for (final c in categoriesAsync.value ?? const <TodoCategory>[]) c.id: c,
     };
 
-    final spentByDay = <String, int>{};
-    for (final entry
-        in ref.watch(ledgerMonthProvider(monthKeyFor(focusedMonth))).value ??
-            const <LedgerEntry>[]) {
-      if (entry.isIncome) continue;
-      spentByDay[entry.dateKey] =
-          (spentByDay[entry.dateKey] ?? 0) + entry.amount;
-    }
-
     final eventsByDay = <DateTime, List<TodoItem>>{};
     for (final todo in todos) {
       final due = todo.dueDate;
@@ -168,10 +157,6 @@ class CalendarSidebar extends ConsumerWidget {
       final holidayName = holidayNameFor(day);
       const holidayColor = Color(0xFFE24C4C);
       final dateKey = dateKeyFor(day);
-      final spent = isOutside ? null : spentByDay[dateKey];
-      // The day's spending takes a todo's line, so the cell never outgrows
-      // its row.
-      final maxChips = _kMaxChipsPerDay - (spent == null ? 0 : 1);
       // A planner page: today's number is circled in purple pen, the
       // selected day washed with the blue highlighter.
       final today = !isOutside && isSameDay(day, DateTime.now());
@@ -256,43 +241,24 @@ class CalendarSidebar extends ConsumerWidget {
               ),
             ),
           const SizedBox(height: 2),
-          for (final todo in events.take(maxChips))
+          for (final todo in events.take(_kMaxChipsPerDay))
             _DayChip(
               todo: todo,
               color: Color(
                 categoriesById[todo.categoryId]?.colorValue ?? 0xFF9AA5B1,
               ),
             ),
-          if (events.length > maxChips)
+          if (events.length > _kMaxChipsPerDay)
             Padding(
               padding: const EdgeInsets.only(left: 4),
               child: Text(
-                '+${events.length - maxChips}',
+                '+${events.length - _kMaxChipsPerDay}',
                 style: TextStyle(
                   fontSize: 8.5,
                   color: Theme.of(context).disabledColor,
                 ),
               ),
             ),
-          if (spent != null) ...[
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Text(
-                  '-${formatWon(spent)}',
-                  key: ValueKey('spent-$dateKey'),
-                  semanticsLabel: '쓴 돈 ${formatWon(spent)}원',
-                  style: const TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-          ],
         ],
       );
       // Drop a dragged todo here to move it to this day - with the rest of
@@ -391,7 +357,7 @@ class CalendarSidebar extends ConsumerWidget {
                   children: [
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => showYearMonthPicker(context, ref, day),
+                      onTap: () => _showYearMonthPicker(context, ref, day),
                       child: Text(
                         DateFormat.yMMMM('ko_KR').format(day),
                         textAlign: TextAlign.center,
