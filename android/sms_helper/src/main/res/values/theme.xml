@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="HelperTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <!-- Dark clock and battery on a light page, and the other way round. -->
+        <item name="android:windowLightStatusBar">?android:attr/isLightTheme</item>
+    </style>
+</resources>

@@ -15,6 +15,7 @@ import 'providers/providers.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/firestore_service.dart';
+import 'services/payment_texts.dart';
 import 'services/reminder_service.dart';
 import 'services/theme_prefs.dart';
 import 'theme/app_theme.dart';
@@ -30,6 +31,22 @@ void _logCrash(Object error, StackTrace stack) {
   } catch (_) {}
 }
 
+Future<void> _startFirebase() async {
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // Disable on-disk persistence: its native cache-lock file is the source of
+  // the Windows crashes seen when a stale process still holds the lock.
+  FirebaseFirestore.instance.settings = const Settings(
+    persistenceEnabled: false,
+  );
+}
+
+/// Run by the phone itself, with no screen, when a payment is texted.
+@pragma('vm:entry-point')
+void paymentTextsMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runPaymentTextJob(_startFirebase);
+}
+
 Future<void> main() async {
   runZonedGuarded(
     () async {
@@ -38,14 +55,7 @@ Future<void> main() async {
         FlutterError.presentError(details);
         _logCrash(details.exception, details.stack ?? StackTrace.current);
       };
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
-      // Disable on-disk persistence: its native cache-lock file is the source of
-      // the Windows crashes seen when a stale process still holds the lock.
-      FirebaseFirestore.instance.settings = const Settings(
-        persistenceEnabled: false,
-      );
+      await _startFirebase();
       await initializeDateFormatting('ko_KR', null);
       final cachedThemeMode = await loadCachedThemeMode();
       final cachedTextScale = await loadCachedTextScale();
@@ -80,9 +90,14 @@ class TodoMateApp extends ConsumerWidget {
         final service = FirestoreService(uid);
         service.backfillTodoCategoryPrivacy();
         service.backfillNicknameFromAuth(next.value?.displayName);
+        followPaymentTexts(service);
       }
-      // Signed out: this phone stops reminding of that account's todos.
-      if (uid == null && previous?.value != null) rescheduleReminders(const []);
+      // Signed out: this phone stops reminding of that account's todos, and
+      // writing its payments down.
+      if (uid == null && previous?.value != null) {
+        rescheduleReminders(const []);
+        followPaymentTexts(null);
+      }
     });
     if (!kIsWeb && Platform.isAndroid) {
       ref.listen(todosProvider, (_, next) {

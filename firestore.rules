@@ -71,6 +71,11 @@ service cloud.firestore {
         allow read, write: if request.auth != null && request.auth.uid == userId;
       }
 
+      // 가계부: money stays with its owner, friends see none of it.
+      match /ledger/{entryId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
       match /following/{friendId} {
         allow read: if request.auth != null && request.auth.uid == userId;
         allow create, update: if request.auth != null &&
