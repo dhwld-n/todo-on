@@ -20,6 +20,17 @@ class _FakeMoves extends Fake implements FirestoreService {
     moved.addAll(todoIds);
     movedTo = day;
   }
+
+  final deleted = <String>[];
+  final skipped = <(String, DateTime)>[];
+
+  @override
+  Future<void> deleteTodos(Iterable<String> todoIds) async =>
+      deleted.addAll(todoIds);
+
+  @override
+  Future<void> skipRepeatOn(String todoId, DateTime day) async =>
+      skipped.add((todoId, day));
 }
 
 final _day = DateTime(2026, 11, 14);
@@ -67,12 +78,15 @@ void main() {
           ]),
         ),
         todosProvider.overrideWith(
-          (ref) => Stream.value([
-            _todo('a', '영어 단어', 0),
-            _todo('b', '수학 문제', 1),
-            _todo('c', '독서', 2),
-            _todo('r', '헬스', 3, repeat: true),
-          ]),
+          // As the app gets them: the repeat once for each of its days.
+          (ref) => Stream.value(
+            expandRepeats([
+              _todo('a', '영어 단어', 0),
+              _todo('b', '수학 문제', 1),
+              _todo('c', '독서', 2),
+              _todo('r', '헬스', 3, repeat: true),
+            ], until: DateTime(2026, 12, 31)),
+          ),
         ),
       ],
     );
@@ -125,6 +139,32 @@ void main() {
     expect(service.movedTo, DateTime(2026, 11, 15));
     expect(container.read(selectedTodoIdsProvider), isEmpty);
     expect(find.textContaining('반복하는 할 일 1개는 그대로'), findsOneWidget);
+  });
+
+  testWidgets('삭제 asks once, then deletes; a repeat loses only that day', (
+    tester,
+  ) async {
+    await pumpHome(tester);
+    container.read(selectedTodoIdsProvider.notifier).state = {'a', 'c', 'r'};
+    await tester.pump();
+
+    await tester.tap(find.text('삭제'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('할 일 3개를 삭제할까요?'), findsOneWidget);
+    expect(find.textContaining('반복하는 할 일 1개는 이 날만'), findsOneWidget);
+    await tester.tap(find.text('취소'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(service.deleted, isEmpty);
+    expect(service.skipped, isEmpty);
+    expect(container.read(selectedTodoIdsProvider), {'a', 'c', 'r'});
+
+    await tester.tap(find.text('삭제'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(service.deleted, ['a', 'c']);
+    expect(service.skipped, [('r', _day)]);
+    expect(container.read(selectedTodoIdsProvider), isEmpty);
   });
 
   testWidgets('long press picks a row, then a tap picks another', (

@@ -47,11 +47,64 @@ Future<void> moveTodosToDay(
   );
 }
 
-/// The todos in [ids], as they are now.
-List<TodoItem> selectedTodos(WidgetRef ref, Set<String> ids) => [
-  for (final t in ref.read(todosProvider).value ?? const <TodoItem>[])
-    if (ids.contains(t.id)) t,
-];
+/// Deletes [todos] after asking once, and clears the selection. Of a
+/// repeating todo only the day shown goes; the dialog says so.
+Future<void> deleteTodosAsking(
+  BuildContext context,
+  WidgetRef ref,
+  List<TodoItem> todos,
+) async {
+  final repeats = [
+    for (final t in todos)
+      if (t.isRepeating) t,
+  ];
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      content: Text(
+        [
+          '할 일 ${todos.length}개를 삭제할까요?',
+          if (repeats.isNotEmpty) '반복하는 할 일 ${repeats.length}개는 이 날만 삭제돼요.',
+        ].join('\n'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('삭제'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  ref.read(selectedTodoIdsProvider.notifier).state = const {};
+  final service = ref.read(firestoreServiceProvider);
+  if (service == null) return;
+  await Future.wait([
+    service.deleteTodos([
+      for (final t in todos)
+        if (!t.isRepeating) t.id,
+    ]),
+    for (final t in repeats) service.skipRepeatOn(t.id, t.dueDate!),
+  ]);
+  messenger?.showSnackBar(SnackBar(content: Text('${todos.length}개를 삭제했어요')));
+}
+
+/// The todos in [ids], as they are now. A repeating one is listed once for
+/// each of its days, so only the shown day's copy counts.
+List<TodoItem> selectedTodos(WidgetRef ref, Set<String> ids) {
+  final day = ref.read(selectedDateProvider);
+  return [
+    for (final t in ref.read(todosProvider).value ?? const <TodoItem>[])
+      if (ids.contains(t.id) &&
+          (!t.isRepeating || DateUtils.isSameDay(t.dueDate, day)))
+        t,
+  ];
+}
 
 /// Drag a box with the mouse, starting anywhere outside a row, and every
 /// row it touches is selected. A click on the empty space clears it.
@@ -218,7 +271,7 @@ class _MarqueeItemState extends State<MarqueeItem> {
 }
 
 /// Shown while todos are selected: move them all to another day, park them
-/// in 보관함, or let go.
+/// in 보관함, delete them, or let go.
 class TodoSelectionBar extends ConsumerWidget {
   /// The day the list shows, for "다음 날로".
   final DateTime? day;
@@ -291,6 +344,16 @@ class TodoSelectionBar extends ConsumerWidget {
                 if (movable.isEmpty) return;
                 await ref.read(firestoreServiceProvider)?.archiveTodos(movable);
               },
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.delete_outline, size: 18),
+              label: const Text('삭제'),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+                iconColor: Theme.of(context).colorScheme.error,
+              ),
+              onPressed: () =>
+                  deleteTodosAsking(context, ref, selectedTodos(ref, ids)),
             ),
             IconButton(
               icon: const Icon(Icons.close),
