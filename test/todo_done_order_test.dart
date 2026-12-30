@@ -77,6 +77,77 @@ void main() {
     );
   });
 
+  group('a dragged checked-off todo stays where it was put', () {
+    TodoItem at(
+      String id, {
+      bool done = true,
+      DateTime? doneAt,
+      int order = 0,
+    }) => TodoItem(
+      id: id,
+      title: id,
+      categoryId: 'school',
+      isDone: done,
+      dueDate: _day,
+      createdAt: _day,
+      order: order,
+      doneAt: doneAt,
+    );
+    DateTime clock(int minute) => _day.add(Duration(hours: 9, minutes: minute));
+    final u1 = at('u1', done: false);
+    final u2 = at('u2', done: false);
+    final d1 = at('d1', doneAt: clock(10));
+    final d2 = at('d2', doneAt: clock(20));
+    final d3 = at('d3', doneAt: clock(30));
+    final old1 = at('old1'), old2 = at('old2');
+
+    // What moveTodo writes, read back and sorted the way the list does.
+    List<TodoItem> saved(List<TodoItem> dropped) {
+      final places = placeDone(dropped);
+      return [
+        for (final (i, t) in dropped.indexed)
+          at(t.id, done: t.isDone, order: i, doneAt: places[t.id] ?? t.doneAt),
+      ];
+    }
+
+    List<String> ids(Iterable<TodoItem> list) => [for (final t in list) t.id];
+
+    for (final dropped in [
+      [u1, u2, d3, d1, d2], // among the checked-off ones
+      [d3, u1, u2, d1, d2], // to the very top
+      [u1, d2, u2, d1, d3], // between two still to do
+      [u2, d1, d2, u1, d3], // one still to do, down among the checked
+      [u1, old2, d1, old1], // checked before times were kept
+      [d2, d1], // nothing left to do
+    ]) {
+      test(ids(dropped).join(' '), () {
+        final after = saved(dropped);
+        expect(
+          ids(after.reversed.toList()..sort(compareTodosForList)),
+          ids(dropped),
+        );
+        // Dropping it into the same spot again changes nothing.
+        expect(placeDone(after), isEmpty);
+      });
+    }
+
+    test('one checked later still goes to the bottom', () {
+      final after = saved([d2, u1, u2, d3, d1]);
+      final checked = at('u1', doneAt: clock(40), order: 1);
+      expect(
+        ids(
+          [for (final t in after) t.id == 'u1' ? checked : t]
+            ..sort(compareTodosForList),
+        ),
+        ['d2', 'u2', 'd3', 'd1', 'u1'],
+      );
+    });
+
+    test('dragging what is still to do leaves the check times alone', () {
+      expect(placeDone([u2, u1, d1, d2, d3]), isEmpty);
+    });
+  });
+
   testWidgets('the day list shows unchecked todos above checked ones', (
     tester,
   ) async {

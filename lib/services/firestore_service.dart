@@ -236,24 +236,31 @@ class FirestoreService {
     });
   }
 
-  /// Reassigns [todoId] to [categoryId] and rewrites the `order` field of
-  /// every id in [destinationOrderedIds] (which must include [todoId] at its
-  /// new position) to match that list's order.
+  /// Reassigns [todoId] to [categoryId] and rewrites the `order` of every
+  /// todo in [destination] (which must include [todoId] at its new position)
+  /// to match that list's order - and, where checked-off ones would
+  /// otherwise sort back, their done times.
   Future<void> moveTodo({
     required String todoId,
     required String? categoryId,
     required bool categoryIsPrivate,
-    required List<String> destinationOrderedIds,
+    required List<TodoItem> destination,
   }) async {
     final batch = _db.batch();
-    for (var i = 0; i < destinationOrderedIds.length; i++) {
-      final id = destinationOrderedIds[i];
+    final doneAts = placeDone(destination);
+    for (final (i, t) in destination.indexed) {
       final data = <String, dynamic>{'order': i};
-      if (id == todoId) {
+      if (t.id == todoId) {
         data['categoryId'] = categoryId;
         data['categoryIsPrivate'] = categoryIsPrivate;
       }
-      batch.update(_todos.doc(id), data);
+      if (doneAts[t.id] case final at?) {
+        final field = t.isRepeating
+            ? 'doneTimes.${dateKeyFor(t.dueDate!)}'
+            : 'doneAt';
+        data[field] = Timestamp.fromDate(at);
+      }
+      batch.update(_todos.doc(t.id), data);
     }
     await batch.commit();
   }

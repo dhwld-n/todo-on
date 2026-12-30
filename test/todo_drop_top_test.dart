@@ -18,8 +18,9 @@ class _FakeOrder extends Fake implements FirestoreService {
     required String todoId,
     required String? categoryId,
     required bool categoryIsPrivate,
-    required List<String> destinationOrderedIds,
-  }) async => calls.add((todoId, categoryId, destinationOrderedIds));
+    required List<TodoItem> destination,
+  }) async =>
+      calls.add((todoId, categoryId, [for (final t in destination) t.id]));
 }
 
 final _day = DateTime(2026, 11, 18);

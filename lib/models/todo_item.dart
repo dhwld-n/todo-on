@@ -41,6 +41,7 @@ class TodoItem {
   // When it was checked off, so checked-off todos list in that order. A
   // series keeps one per day in [doneTimes] (yyyy-MM-dd keys), and a day's
   // copy carries that day's here. Null if checked before times were kept.
+  // Only ever used for list order: dragging rewrites it (see [placeDone]).
   final DateTime? doneAt;
   final Map<String, DateTime> doneTimes;
 
@@ -181,18 +182,50 @@ class TodoItem {
   }
 }
 
+/// The `doneAt` of a checked-off todo that was dragged in among the ones
+/// still to do: it stays at its [TodoItem.order] there. Checking it off
+/// again writes a real time, which ends that.
+final heldDoneAt = DateTime.fromMillisecondsSinceEpoch(0);
+
 /// List order within a category: what's still to do on top, in the order
 /// it was dragged into; checked-off ones below, in the order they were
-/// checked (ones checked before times were kept first, as dragged).
+/// checked (ones checked before times were kept first, as dragged) -
+/// unless dragging put them elsewhere (see [placeDone]).
 int compareTodosForList(TodoItem a, TodoItem b) {
-  if (a.isDone != b.isDone) return a.isDone ? 1 : -1;
-  if (a.isDone) {
+  bool below(TodoItem t) =>
+      t.isDone && !(t.doneAt?.isAtSameMomentAs(heldDoneAt) ?? false);
+  if (below(a) != below(b)) return below(a) ? 1 : -1;
+  if (below(a)) {
     final byCheck = (a.doneAt?.microsecondsSinceEpoch ?? 0).compareTo(
       b.doneAt?.microsecondsSinceEpoch ?? 0,
     );
     if (byCheck != 0) return byCheck;
   }
   return a.order.compareTo(b.order);
+}
+
+/// The `doneAt`s to write, by id, for [list] to stay in the order it was
+/// dragged into once each todo's `order` is its index: checked-off todos
+/// above one still to do are held there, and the ones below them all get
+/// times that rise down the list. Ones that already fit are left out.
+Map<String, DateTime> placeDone(List<TodoItem> list) {
+  final lastOpen = list.lastIndexWhere((t) => !t.isDone);
+  final out = <String, DateTime>{};
+  var previous = heldDoneAt;
+  for (final (i, t) in list.indexed) {
+    if (!t.isDone) continue;
+    var at = t.doneAt;
+    if (i < lastOpen) {
+      at = heldDoneAt;
+    } else {
+      if (at == null || !at.isAfter(previous)) {
+        at = previous.add(const Duration(milliseconds: 1));
+      }
+      previous = at;
+    }
+    if (at != t.doneAt) out[t.id] = at;
+  }
+  return out;
 }
 
 /// Every day from [start] (through [end], if given) that falls on one of

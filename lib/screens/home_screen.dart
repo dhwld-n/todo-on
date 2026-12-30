@@ -1152,7 +1152,7 @@ void _moveTodo(
         categoryId: destinationCategory?.id,
         categoryIsPrivate:
             (destinationCategory?.isPrivate ?? false) || dragged.isPrivate,
-        destinationOrderedIds: [for (final t in list) t.id],
+        destination: list,
       );
 }
 
@@ -1196,17 +1196,23 @@ void _moveToTop(
   List<TodoItem> categoryTodos,
 ) {
   final moving = _goingAlong(ref, dragged);
-  final ids = topOrderedIds(
-    [for (final t in moving) t.id],
-    [for (final t in categoryTodos) t.id],
-  );
+  final byId = {
+    for (final t in [...categoryTodos, ...moving]) t.id: t,
+  };
+  final destination = [
+    for (final id in topOrderedIds(
+      [for (final t in moving) t.id],
+      [for (final t in categoryTodos) t.id],
+    ))
+      byId[id]!,
+  ];
   final service = ref.read(firestoreServiceProvider);
   for (final t in moving) {
     service?.moveTodo(
       todoId: t.id,
       categoryId: category?.id,
       categoryIsPrivate: (category?.isPrivate ?? false) || t.isPrivate,
-      destinationOrderedIds: ids,
+      destination: destination,
     );
   }
   ref.read(selectedTodoIdsProvider.notifier).state = const {};
