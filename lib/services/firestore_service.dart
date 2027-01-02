@@ -207,12 +207,19 @@ class FirestoreService {
         if (isDone) 'doneAt': now,
       });
     }
-    final key = dateKeyFor(todo.dueDate!);
-    return _todos.doc(todo.id).update({
+    return setDaysDone(todo.id, [dateKeyFor(todo.dueDate!)], isDone);
+  }
+
+  /// Checks several days ([dateKeyFor] keys) of one repeating todo off, or
+  /// takes those checks off again.
+  Future<void> setDaysDone(String todoId, List<String> keys, bool isDone) {
+    final now = Timestamp.fromDate(DateTime.now());
+    return _todos.doc(todoId).update({
       'doneDates': isDone
-          ? FieldValue.arrayUnion([key])
-          : FieldValue.arrayRemove([key]),
-      if (isDone) 'doneTimes.$key': now,
+          ? FieldValue.arrayUnion(keys)
+          : FieldValue.arrayRemove(keys),
+      if (isDone)
+        for (final key in keys) 'doneTimes.$key': now,
     });
   }
 

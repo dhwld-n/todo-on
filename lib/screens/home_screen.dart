@@ -297,9 +297,17 @@ void _showDayTodosSheet(BuildContext context) {
             ),
             const SizedBox(height: 8),
             Expanded(
-              child: _TodoListPane(
-                scrollController: controller,
-                swipeBetweenDays: true,
+              // Its own place for snack bars: the home screen's would come
+              // up behind the sheet, out of sight and reach.
+              child: ScaffoldMessenger(
+                child: Scaffold(
+                  backgroundColor: Colors.transparent,
+                  resizeToAvoidBottomInset: false,
+                  body: _TodoListPane(
+                    scrollController: controller,
+                    swipeBetweenDays: true,
+                  ),
+                ),
               ),
             ),
           ],
@@ -1481,9 +1489,8 @@ class _CategorySection extends ConsumerWidget {
                         todo: todo,
                         category: category,
                         selected: picked.contains(todo.id),
-                        onToggle: (v) => ref
-                            .read(firestoreServiceProvider)
-                            ?.setDone(todo, v ?? false),
+                        onToggle: (v) =>
+                            checkTodo(context, ref, todo, v ?? false),
                         // While some are picked, a tap picks or drops.
                         onTap: picked.isNotEmpty
                             ? () => togglePick(todo)

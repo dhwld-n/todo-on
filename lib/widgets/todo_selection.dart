@@ -47,6 +47,53 @@ Future<void> moveTodosToDay(
   );
 }
 
+/// Checks [todo] off on its day (or takes the check off). When a repeating
+/// one has other days left unchecked up to today, a snack bar offers to check
+/// those off too, and then to take that back.
+void checkTodo(
+  BuildContext context,
+  WidgetRef ref,
+  TodoItem todo,
+  bool isDone,
+) {
+  final service = ref.read(firestoreServiceProvider);
+  if (service == null) return;
+  // Not awaited: offline, a write only finishes once it reaches the server.
+  service.setDone(todo, isDone);
+  if (!todo.isRepeating) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  // An offer from an earlier check may no longer be true.
+  messenger?.clearSnackBars();
+  final days = isDone
+      ? openDaysBesides(todo, DateTime.now())
+      : const <String>[];
+  if (days.isEmpty) return;
+  messenger?.showSnackBar(
+    SnackBar(
+      persist: false,
+      duration: const Duration(seconds: 6),
+      content: Text('오늘까지 체크 안 한 날이 ${days.length}일 더 있어요'),
+      action: SnackBarAction(
+        label: '한번에 체크',
+        onPressed: () {
+          service.setDaysDone(todo.id, days, true);
+          messenger.showSnackBar(
+            SnackBar(
+              persist: false,
+              duration: const Duration(seconds: 6),
+              content: Text('${days.length}일을 더 체크했어요'),
+              action: SnackBarAction(
+                label: '되돌리기',
+                onPressed: () => service.setDaysDone(todo.id, days, false),
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+}
+
 /// Deletes [todos] after asking once, and clears the selection. Of a
 /// repeating todo only the day shown goes; the dialog says so.
 Future<void> deleteTodosAsking(

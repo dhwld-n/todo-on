@@ -21,6 +21,19 @@ class _FakeMoves extends Fake implements FirestoreService {
     movedTo = day;
   }
 
+  final checked = <(List<String>, bool)>[];
+
+  @override
+  Future<void> setDone(TodoItem todo, bool isDone) async =>
+      checked.add(([dateKeyFor(todo.dueDate!)], isDone));
+
+  @override
+  Future<void> setDaysDone(
+    String todoId,
+    List<String> keys,
+    bool isDone,
+  ) async => checked.add((keys, isDone));
+
   final deleted = <String>[];
   final skipped = <(String, DateTime)>[];
 
@@ -51,9 +64,11 @@ void main() {
   late _FakeMoves service;
   late ProviderContainer container;
 
-  Future<void> pumpHome(WidgetTester tester) async {
+  Future<void> pumpHome(WidgetTester tester, {bool android = false}) async {
     await initializeDateFormatting('ko_KR');
-    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.physicalSize = android
+        ? const Size(400, 800)
+        : const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     service = _FakeMoves();
@@ -63,7 +78,7 @@ void main() {
         userProfileProvider.overrideWith((ref) => Stream.value(null)),
         firestoreServiceProvider.overrideWithValue(service),
         updateInfoProvider.overrideWith((ref) => Future.value(null)),
-        isAndroidPlatformProvider.overrideWithValue(false),
+        isAndroidPlatformProvider.overrideWithValue(android),
         profileDocProvider.overrideWith((ref) => Stream.value(null)),
         selectedDateProvider.overrideWith((ref) => _day),
         focusedMonthProvider.overrideWith((ref) => _day),
@@ -210,5 +225,76 @@ void main() {
 
     expect(service.moved, unorderedEquals(['a', 'b']));
     expect(service.movedTo, DateTime(2026, 11, 20));
+  });
+
+  for (final android in [false, true]) {
+    testWidgets('checking a repeat offers its other open days, with undo '
+        '(${android ? 'phone' : 'desktop'})', (tester) async {
+      await pumpHome(tester, android: android);
+      // The home screen never stops animating, so no pumpAndSettle.
+      Future<void> settle() async {
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      if (android) {
+        // On a phone the list is in a sheet over the calendar.
+        await tester.tap(find.text('14'));
+        await settle();
+      }
+      // Every Saturday since 11/14, seen from 11/14 itself.
+      final open = openDaysBesides(
+        tester.widget<TodoTile>(row('r')).todo,
+        DateTime.now(),
+      );
+      Finder cat(String id) =>
+          find.descendant(of: row(id), matching: find.byType(CatCheckbox));
+
+      await tester.tap(cat('a'));
+      await settle();
+      expect(find.text('한번에 체크'), findsNothing);
+
+      await tester.tap(cat('r'));
+      await settle();
+      await tester.tap(find.text('한번에 체크'));
+      await settle();
+      await tester.tap(find.text('되돌리기'));
+      await settle();
+      expect(
+        service.checked.skip(1).toList().toString(),
+        [
+          (['2026-11-14'], true),
+          (open, true),
+          (open, false),
+        ].toString(),
+      );
+    });
+  }
+
+  test('open days leave out checked, skipped, later and its own', () {
+    final days = expandRepeats([
+      TodoItem(
+        id: 'r',
+        title: '헬스',
+        categoryId: null,
+        isDone: false,
+        dueDate: DateTime(2026, 11, 2, 14, 30),
+        createdAt: _day,
+        order: 0,
+        repeatWeekdays: const [1, 2, 3, 4, 5, 6, 7],
+        doneDates: const ['2026-11-03'],
+        skipDates: const ['2026-11-04'],
+        repeatEnd: DateTime(2026, 11, 8),
+      ),
+    ]);
+    final friday = days.firstWhere((t) => t.dueDate!.day == 6);
+    expect(openDaysBesides(friday, DateTime(2026, 11, 7, 9)), [
+      '2026-11-02',
+      '2026-11-05',
+      '2026-11-07',
+    ]);
+    // Never past the end.
+    expect(openDaysBesides(friday, DateTime(2026, 12, 1)).last, '2026-11-08');
   });
 }

@@ -250,6 +250,25 @@ Iterable<DateTime> repeatDays({
   }
 }
 
+/// The day keys, through [today], that a repeating todo still has unchecked
+/// besides the day [todo] itself is on.
+List<String> openDaysBesides(TodoItem todo, DateTime today) {
+  final own = _dayKey(todo.dueDate!);
+  final end = todo.repeatEnd;
+  return [
+    for (final key in repeatDays(
+      start: todo.seriesStart ?? todo.dueDate!,
+      weekdays: todo.repeatWeekdays,
+      monthDays: todo.repeatMonthDays,
+      end: end != null && end.isBefore(today) ? end : _day(today),
+    ).map(_dayKey))
+      if (key != own &&
+          !todo.doneDates.contains(key) &&
+          !todo.skipDates.contains(key))
+        key,
+  ];
+}
+
 /// [todos] with every repeating one replaced by a copy for each day it
 /// shows up on, so date filters, calendars and stats treat those copies
 /// like ordinary todos. Copies keep the series' id.
