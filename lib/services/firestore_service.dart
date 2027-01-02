@@ -148,6 +148,17 @@ class FirestoreService {
     return _todos.doc(todo.id).set(todo.toFirestore());
   }
 
+  /// Adds many at once. A batch holds at most 500 writes.
+  Future<void> addTodos(List<TodoItem> todos) async {
+    for (var i = 0; i < todos.length; i += 500) {
+      final batch = _db.batch();
+      for (final t in todos.skip(i).take(500)) {
+        batch.set(_todos.doc(t.id), t.toFirestore());
+      }
+      await batch.commit();
+    }
+  }
+
   Future<void> updateTodo(TodoItem todo) {
     return _todos.doc(todo.id).update(todo.toFirestore());
   }
@@ -186,12 +197,15 @@ class FirestoreService {
     return batch.commit();
   }
 
-  Future<void> deleteTodos(Iterable<String> todoIds) {
-    final batch = _db.batch();
-    for (final id in todoIds) {
-      batch.delete(_todos.doc(id));
+  Future<void> deleteTodos(Iterable<String> todoIds) async {
+    final ids = todoIds.toList();
+    for (var i = 0; i < ids.length; i += 500) {
+      final batch = _db.batch();
+      for (final id in ids.skip(i).take(500)) {
+        batch.delete(_todos.doc(id));
+      }
+      await batch.commit();
     }
-    return batch.commit();
   }
 
   /// Checks [todo] off on its day, noting when, so checked-off todos list

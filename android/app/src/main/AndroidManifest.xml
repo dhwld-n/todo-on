@@ -6,6 +6,9 @@
          Android allows exact alarms (otherwise they may come a bit late). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <!-- 캘린더에서 가져오기: asked for only when that screen is opened, and
+         only ever reads. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR"/>
     <application
         android:label="TODO on"
         android:name="${applicationName}"

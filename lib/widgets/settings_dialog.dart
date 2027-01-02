@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/providers.dart';
+import '../screens/calendar_import_screen.dart';
 import '../services/theme_prefs.dart';
 
 const kMinTextScale = 0.8;
@@ -63,6 +64,24 @@ class _SettingsDialog extends ConsumerWidget {
               color: Theme.of(context).disabledColor,
             ),
           ),
+          // Only the phone has a calendar to read.
+          if (ref.watch(isAndroidPlatformProvider)) ...[
+            const Divider(height: 24),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event_available),
+              title: const Text('캘린더에서 가져오기'),
+              subtitle: const Text('삼성 캘린더 일정을 할 일로 옮겨요'),
+              onTap: () {
+                final navigator = Navigator.of(context)..pop();
+                navigator.push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const CalendarImportScreen(),
+                  ),
+                );
+              },
+            ),
+          ],
         ],
       ),
       actions: [
