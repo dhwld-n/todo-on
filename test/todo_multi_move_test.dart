@@ -259,14 +259,32 @@ void main() {
       await settle();
       await tester.tap(find.text('한번에 체크'));
       await settle();
+      // All of them to begin with; end it at the second one instead.
+      expect(find.text('${open.length}일 체크'), findsOneWidget);
+      await tester.tap(find.byTooltip('끝나는 날').hitTestable());
+      await settle();
+      while (find.text('November 2026').evaluate().isEmpty) {
+        await tester.tap(find.byTooltip('Previous month'));
+        await settle();
+      }
+      await tester.tap(
+        find.descendant(
+          of: find.byType(DatePickerDialog),
+          matching: find.text('28'),
+        ),
+      );
+      await tester.tap(find.text('OK'));
+      await settle();
+      await tester.tap(find.text('2일 체크'));
+      await settle();
       await tester.tap(find.text('되돌리기'));
       await settle();
       expect(
         service.checked.skip(1).toList().toString(),
         [
           (['2026-11-14'], true),
-          (open, true),
-          (open, false),
+          (['2026-11-21', '2026-11-28'], true),
+          (['2026-11-21', '2026-11-28'], false),
         ].toString(),
       );
     });

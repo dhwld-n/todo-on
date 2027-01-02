@@ -98,6 +98,11 @@ Future<bool> deleteTodoAsking(
 // all seven weekdays that ends.
 enum _Repeat { once, span, weekly, monthly }
 
+/// 'M월 d일', with the year when it isn't this one.
+String dayLabel(DateTime d) => DateFormat(
+  d.year == DateTime.now().year ? 'M월 d일' : 'yyyy년 M월 d일',
+).format(d);
+
 const _weekdayNames = ['월', '화', '수', '목', '금', '토', '일'];
 
 class AddEditTodoSheet extends ConsumerStatefulWidget {
@@ -314,11 +319,6 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
     ];
   }
 
-  /// 'M월 d일', with the year when it isn't this one.
-  static String _dayLabel(DateTime d) => DateFormat(
-    d.year == DateTime.now().year ? 'M월 d일' : 'yyyy년 M월 d일',
-  ).format(d);
-
   Future<void> _pickRepeatStart() async {
     final now = DateTime.now();
     final yearAgo = DateTime(now.year - 1, now.month, now.day);
@@ -346,9 +346,9 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
   }
 
   String _repeatSummary() {
-    final start = _dayLabel(_repeatStart);
+    final start = dayLabel(_repeatStart);
     final end = _repeatEnd;
-    final period = end == null ? '$start부터' : '$start부터 ${_dayLabel(end)}까지';
+    final period = end == null ? '$start부터' : '$start부터 ${dayLabel(end)}까지';
     if (_repeat == _Repeat.span) return '$period 매일 떠요';
     if (_repeat == _Repeat.weekly) {
       if (_weekdays.isEmpty) return '요일을 골라주세요';
@@ -628,8 +628,8 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
                     const SizedBox(width: 6),
                     const Text('기간'),
                     const SizedBox(width: 8),
-                    _PeriodButton(
-                      label: _dayLabel(_repeatStart),
+                    PeriodButton(
+                      label: dayLabel(_repeatStart),
                       tooltip: '시작하는 날',
                       onPressed: _pickRepeatStart,
                     ),
@@ -637,8 +637,8 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
                       padding: EdgeInsets.symmetric(horizontal: 6),
                       child: Text('~'),
                     ),
-                    _PeriodButton(
-                      label: _repeatEnd == null ? '계속' : _dayLabel(_repeatEnd!),
+                    PeriodButton(
+                      label: _repeatEnd == null ? '계속' : dayLabel(_repeatEnd!),
                       tooltip: '끝나는 날',
                       onPressed: _pickRepeatEnd,
                     ),
@@ -841,13 +841,14 @@ class _DateToggle extends StatelessWidget {
   }
 }
 
-/// One end of a repeat's period: a small outlined button with the date.
-class _PeriodButton extends StatelessWidget {
+/// One end of a period: a small outlined button with the date.
+class PeriodButton extends StatelessWidget {
   final String label;
   final String tooltip;
   final VoidCallback onPressed;
 
-  const _PeriodButton({
+  const PeriodButton({
+    super.key,
     required this.label,
     required this.tooltip,
     required this.onPressed,

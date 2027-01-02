@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../models/todo_item.dart';
 import '../providers/providers.dart';
 import '../theme/app_theme.dart';
+import 'add_todo_sheet.dart' show PeriodButton, dayLabel;
 import 'paper.dart';
 
 /// The todos picked out to move together: by dragging a box over them with
@@ -49,7 +50,8 @@ Future<void> moveTodosToDay(
 
 /// Checks [todo] off on its day (or takes the check off). When a repeating
 /// one has other days left unchecked (see [openDaysBesides]), a snack bar
-/// offers to check those off too, and then to take that back.
+/// offers to check those off too - all, or from one day to another - and
+/// then to take that back.
 void checkTodo(
   BuildContext context,
   WidgetRef ref,
@@ -62,6 +64,8 @@ void checkTodo(
   service.setDone(todo, isDone);
   if (!todo.isRepeating) return;
   final messenger = ScaffoldMessenger.maybeOf(context);
+  // The row may be gone by the time the offer is taken up.
+  final navigator = Navigator.of(context);
   // An offer from an earlier check may no longer be true.
   messenger?.clearSnackBars();
   final days = isDone
@@ -75,21 +79,99 @@ void checkTodo(
       content: Text('체크 안 한 날이 ${days.length}일 더 있어요'),
       action: SnackBarAction(
         label: '한번에 체크',
-        onPressed: () {
-          service.setDaysDone(todo.id, days, true);
+        onPressed: () async {
+          final picked = days.length == 1
+              ? days
+              : await _pickDaysToCheck(navigator.context, days);
+          if (picked == null) return;
+          service.setDaysDone(todo.id, picked, true);
+          if (!messenger.mounted) return;
           messenger.showSnackBar(
             SnackBar(
               persist: false,
               duration: const Duration(seconds: 6),
-              content: Text('${days.length}일을 더 체크했어요'),
+              content: Text('${picked.length}일을 더 체크했어요'),
               action: SnackBarAction(
                 label: '되돌리기',
-                onPressed: () => service.setDaysDone(todo.id, days, false),
+                onPressed: () => service.setDaysDone(todo.id, picked, false),
               ),
             ),
           );
         },
       ),
+    ),
+  );
+}
+
+/// Asks from which day to which to check off, starting with all of [days]
+/// (day keys, in order). Resolves to the ones in between, or null.
+Future<List<String>?> _pickDaysToCheck(
+  BuildContext context,
+  List<String> days,
+) {
+  final first = DateTime.parse(days.first);
+  final last = DateTime.parse(days.last);
+  var from = first;
+  var to = last;
+  return showDialog<List<String>>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) {
+        final picked = [
+          for (final key in days)
+            if (DateTime.parse(key) case final d
+                when !d.isBefore(from) && !d.isAfter(to))
+              key,
+        ];
+        return AlertDialog(
+          title: const Text('어느 날을 체크할까요?'),
+          content: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            children: [
+              PeriodButton(
+                label: dayLabel(from),
+                tooltip: '시작하는 날',
+                onPressed: () async {
+                  final d = await showDatePicker(
+                    context: context,
+                    initialDate: from,
+                    firstDate: first,
+                    lastDate: to,
+                  );
+                  if (d != null && context.mounted) setState(() => from = d);
+                },
+              ),
+              const Text('~'),
+              PeriodButton(
+                label: dayLabel(to),
+                tooltip: '끝나는 날',
+                onPressed: () async {
+                  final d = await showDatePicker(
+                    context: context,
+                    initialDate: to,
+                    firstDate: from,
+                    lastDate: last,
+                  );
+                  if (d != null && context.mounted) setState(() => to = d);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: picked.isEmpty
+                  ? null
+                  : () => Navigator.of(context).pop(picked),
+              child: Text('${picked.length}일 체크'),
+            ),
+          ],
+        );
+      },
     ),
   );
 }
