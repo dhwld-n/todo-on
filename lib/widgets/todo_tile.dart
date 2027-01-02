@@ -101,7 +101,12 @@ class TodoTile extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: onTap,
-                onLongPress: onLongPress,
+                onLongPress: onLongPress == null
+                    ? null
+                    : () {
+                        onLongPress!();
+                        MarqueeSelect.sweepFrom(context, todo.id);
+                      },
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(0, 3, 6, 3),
                   child: Row(

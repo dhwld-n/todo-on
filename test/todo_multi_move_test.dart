@@ -34,6 +34,12 @@ class _FakeMoves extends Fake implements FirestoreService {
     bool isDone,
   ) async => checked.add((keys, isDone));
 
+  final together = <(List<String>, bool)>[];
+
+  @override
+  Future<void> setTodosDone(List<TodoItem> todos, bool isDone) async =>
+      together.add(([for (final t in todos) t.id], isDone));
+
   final deleted = <String>[];
   final skipped = <(String, DateTime)>[];
 
@@ -179,6 +185,84 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(service.deleted, ['a', 'c']);
     expect(service.skipped, [('r', _day)]);
+    expect(container.read(selectedTodoIdsProvider), isEmpty);
+  });
+
+  testWidgets('a mouse drag across the rows picks them, 체크 checks them', (
+    tester,
+  ) async {
+    await pumpHome(tester);
+    final gesture = await tester.startGesture(
+      tester.getCenter(row('b')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await gesture.moveTo(tester.getCenter(row('c')));
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(row('r')));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    // Picked, and no row opened.
+    expect(container.read(selectedTodoIdsProvider), {'b', 'c', 'r'});
+    expect(find.text('할 일 수정'), findsNothing);
+
+    await tester.tap(find.text('체크'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(container.read(selectedTodoIdsProvider), isEmpty);
+    expect(find.text('3개를 체크했어요'), findsOneWidget);
+    await tester.tap(find.text('되돌리기'));
+    expect(
+      service.together.toString(),
+      [
+        (['b', 'c', 'r'], true),
+        (['b', 'c', 'r'], false),
+      ].toString(),
+    );
+  });
+
+  testWidgets('on a phone, a long press then a drag picks the rows passed', (
+    tester,
+  ) async {
+    await pumpHome(tester, android: true);
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await tester.tap(find.text('14'));
+    await settle();
+    final gesture = await tester.startGesture(tester.getCenter(row('a')));
+    await settle();
+    expect(container.read(selectedTodoIdsProvider), {'a'});
+    final start = tester.getTopLeft(row('a'));
+    await gesture.moveTo(tester.getCenter(row('b')));
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(row('c')));
+    await tester.pump();
+    expect(container.read(selectedTodoIdsProvider), {'a', 'b', 'c'});
+    // Going back lets go of the ones left behind.
+    await gesture.moveTo(tester.getCenter(row('b')));
+    await tester.pump();
+    expect(container.read(selectedTodoIdsProvider), {'a', 'b'});
+    await gesture.up();
+    await settle();
+    // Neither the list nor the day moved along.
+    expect(tester.getTopLeft(row('a')), start);
+    expect(container.read(selectedTodoIdsProvider), {'a', 'b'});
+
+    await tester.tap(find.text('체크').hitTestable());
+    await settle();
+    expect(service.together.single.toString(), (['a', 'b'], true).toString());
+    expect(find.text('2개를 체크했어요').hitTestable(), findsOneWidget);
+
+    // A plain swipe still only scrolls.
+    await tester.drag(
+      find.byWidget(tester.widget(row('a'))),
+      const Offset(0, -60),
+    );
+    await settle();
     expect(container.read(selectedTodoIdsProvider), isEmpty);
   });
 

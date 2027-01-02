@@ -15,6 +15,10 @@ import 'paper.dart';
 /// the mouse, or by long-pressing (then tapping) rows.
 final selectedTodoIdsProvider = StateProvider<Set<String>>((ref) => const {});
 
+/// Whether a finger that long-pressed a row is being dragged over others to
+/// pick them too, so the list scrolls along at its edges.
+final sweepingTodosProvider = StateProvider<bool>((ref) => false);
+
 /// Moves [todos] onto [day] and clears the selection. A repeating todo
 /// follows its own days, so it stays put; the snack bar says how many did.
 Future<void> moveTodosToDay(
@@ -101,6 +105,38 @@ void checkTodo(
       ),
     ),
   );
+}
+
+/// Checks all of [todos] off on the day shown, or takes the checks off when
+/// every one is checked already. Clears the selection; the snack bar undoes.
+void checkTodosTogether(
+  BuildContext context,
+  WidgetRef ref,
+  List<TodoItem> todos,
+) {
+  final isDone = todos.any((t) => !t.isDone);
+  final changed = [
+    for (final t in todos)
+      if (t.isDone != isDone) t,
+  ];
+  ref.read(selectedTodoIdsProvider.notifier).state = const {};
+  final service = ref.read(firestoreServiceProvider);
+  if (service == null || changed.isEmpty) return;
+  // Not awaited: offline, a write only finishes once it reaches the server.
+  service.setTodosDone(changed, isDone);
+  ScaffoldMessenger.maybeOf(context)
+    ?..clearSnackBars()
+    ..showSnackBar(
+      SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 6),
+        content: Text('${changed.length}개를 ${isDone ? '체크했어요' : '체크 해제했어요'}'),
+        action: SnackBarAction(
+          label: '되돌리기',
+          onPressed: () => service.setTodosDone(changed, !isDone),
+        ),
+      ),
+    );
 }
 
 /// Asks from which day to which to check off, starting with all of [days]
@@ -235,13 +271,23 @@ List<TodoItem> selectedTodos(WidgetRef ref, Set<String> ids) {
   ];
 }
 
-/// Drag a box with the mouse, starting anywhere outside a row, and every
-/// row it touches is selected. A click on the empty space clears it.
-/// Ctrl/Shift adds to what's already selected.
+/// Drag a box with the mouse, on the rows or beside them, and every row it
+/// touches is selected. A click on the empty space clears it. Ctrl/Shift
+/// adds to what's already selected.
+///
+/// With a finger: long-press a row, then drag over the others without
+/// letting go (see [sweepFrom]).
 class MarqueeSelect extends ConsumerStatefulWidget {
   final Widget child;
 
   const MarqueeSelect({super.key, required this.child});
+
+  /// To be called once a long press picked (or dropped) the row [id]: the
+  /// finger still down picks (or drops) every row it's dragged over.
+  static void sweepFrom(BuildContext context, String id) => context
+      .getInheritedWidgetOfExactType<_MarqueeScope>()
+      ?.state
+      ._sweepFrom(id);
 
   @override
   ConsumerState<MarqueeSelect> createState() => _MarqueeSelectState();
@@ -253,6 +299,12 @@ class _MarqueeSelectState extends ConsumerState<MarqueeSelect> {
   Offset? _start;
   Rect? _box;
   Set<String> _base = const {};
+  // The mouse went down on a row: a click there is the row's own.
+  var _fromRow = false;
+  // The finger that's down, if any, and the row its long press began on.
+  Offset? _finger;
+  String? _sweepId;
+  var _sweepAdds = true;
 
   void _register(String id, BuildContext context) => _items[id] = context;
   void _unregister(String id, BuildContext context) {
@@ -268,11 +320,56 @@ class _MarqueeSelectState extends ConsumerState<MarqueeSelect> {
   bool _onARow(Offset global) =>
       _items.values.any((c) => _rectOf(c)?.contains(global) ?? false);
 
+  Set<String> _touching(Rect box) => {
+    for (final MapEntry(:key, :value) in _items.entries)
+      if (_rectOf(value)?.overlaps(box) ?? false) key,
+  };
+
+  void _sweepFrom(String id) {
+    if (_finger == null) return;
+    _sweepId = id;
+    _base = ref.read(selectedTodoIdsProvider);
+    _sweepAdds = _base.contains(id);
+    ref.read(sweepingTodosProvider.notifier).state = true;
+  }
+
+  /// Picks from the first row to the finger. Measured from where that row is
+  /// now, as the list may have scrolled since.
+  void _sweep() {
+    final finger = _finger;
+    final first = _items[_sweepId];
+    final from = first == null ? null : _rectOf(first);
+    final list = _rectOf(context);
+    if (finger == null || from == null || list == null) return;
+    // Past the list's edge are rows nobody sees, under the selection bar.
+    final y = finger.dy.clamp(list.top, list.bottom);
+    final hit = _touching(
+      Rect.fromPoints(Offset(finger.dx, from.center.dy), Offset(finger.dx, y)),
+    );
+    ref.read(selectedTodoIdsProvider.notifier).state = _sweepAdds
+        ? {..._base, ...hit}
+        : _base.difference(hit);
+  }
+
+  void _endSweep() {
+    _finger = null;
+    if (_sweepId == null) return;
+    _sweepId = null;
+    ref.read(sweepingTodosProvider.notifier).state = false;
+  }
+
   void _down(PointerDownEvent e) {
+    if (e.kind == PointerDeviceKind.touch) {
+      // A second finger ends it rather than fight over the selection.
+      final another = _finger != null;
+      _endSweep();
+      if (!another) _finger = e.position;
+      return;
+    }
     if (e.kind != PointerDeviceKind.mouse || e.buttons != kPrimaryButton) {
       return;
     }
-    if (_onARow(e.position)) return;
+    _fromRow = _onARow(e.position);
     final keys = HardwareKeyboard.instance;
     _base = keys.isControlPressed || keys.isShiftPressed
         ? ref.read(selectedTodoIdsProvider)
@@ -281,25 +378,32 @@ class _MarqueeSelectState extends ConsumerState<MarqueeSelect> {
   }
 
   void _move(PointerMoveEvent e) {
+    if (_finger != null && e.kind == PointerDeviceKind.touch) {
+      _finger = e.position;
+      if (_sweepId != null) _sweep();
+      return;
+    }
     final start = _start;
     if (start == null) return;
-    if (_box == null && (e.position - start).distance < _slop) return;
+    // On a row, not before the drag is too long to be a click on it.
+    final slop = _fromRow ? kTouchSlop : _slop;
+    if (_box == null && (e.position - start).distance <= slop) return;
     // A todo's own drag (its handle) won the gesture.
     if (ref.read(draggingTodoIdProvider) != null) {
       _start = null;
       return;
     }
     final box = Rect.fromPoints(start, e.position);
-    final hit = {
-      for (final MapEntry(:key, :value) in _items.entries)
-        if (_rectOf(value)?.overlaps(box) ?? false) key,
+    ref.read(selectedTodoIdsProvider.notifier).state = {
+      ..._base,
+      ..._touching(box),
     };
-    ref.read(selectedTodoIdsProvider.notifier).state = {..._base, ...hit};
     setState(() => _box = box);
   }
 
   void _up(PointerEvent e) {
-    if (_start != null && _box == null && e is PointerUpEvent) {
+    if (e.kind == PointerDeviceKind.touch) return _endSweep();
+    if (_start != null && _box == null && !_fromRow && e is PointerUpEvent) {
       // A plain click on the empty space: let go of the selection.
       ref.read(selectedTodoIdsProvider.notifier).state = const {};
     }
@@ -328,7 +432,14 @@ class _MarqueeSelectState extends ConsumerState<MarqueeSelect> {
         onPointerCancel: _up,
         child: Stack(
           children: [
-            widget.child,
+            NotificationListener<ScrollUpdateNotification>(
+              // The list moved under a finger held at its edge.
+              onNotification: (_) {
+                if (_sweepId != null) _sweep();
+                return false;
+              },
+              child: widget.child,
+            ),
             if (local != null)
               Positioned.fromRect(
                 rect: local,
@@ -399,7 +510,7 @@ class _MarqueeItemState extends State<MarqueeItem> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// Shown while todos are selected: move them all to another day, park them
+/// Shown while todos are selected: check them all off, move them to another day, park them
 /// in 보관함, delete them, or let go.
 class TodoSelectionBar extends ConsumerWidget {
   /// The day the list shows, for "다음 날로".
@@ -412,6 +523,8 @@ class TodoSelectionBar extends ConsumerWidget {
     final ids = ref.watch(selectedTodoIdsProvider);
     if (ids.isEmpty) return const SizedBox.shrink();
     final day = this.day ?? DateTime.now();
+    ref.watch(todosProvider);
+    final allDone = selectedTodos(ref, ids).every((t) => t.isDone);
     return Padding(
       // Clear of the phone's own bottom bar, at the foot of a sheet.
       padding:
@@ -419,17 +532,32 @@ class TodoSelectionBar extends ConsumerWidget {
           EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
       child: Paper(
         small: true,
-        padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+        padding: const EdgeInsets.all(6),
         child: Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 4,
           children: [
+            IconButton(
+              icon: const Icon(Icons.close),
+              tooltip: '선택 해제',
+              onPressed: () =>
+                  ref.read(selectedTodoIdsProvider.notifier).state = const {},
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: Highlighted(
                 color: Diary.highlight(context, kAccentBlue, 1.3),
                 child: Text('${ids.length}개 선택'),
               ),
+            ),
+            TextButton.icon(
+              icon: Icon(
+                allDone ? Icons.remove_done : Icons.done_all,
+                size: 18,
+              ),
+              label: Text(allDone ? '체크 해제' : '체크'),
+              onPressed: () =>
+                  checkTodosTogether(context, ref, selectedTodos(ref, ids)),
             ),
             TextButton.icon(
               icon: const Icon(Icons.redo, size: 18),
@@ -483,12 +611,6 @@ class TodoSelectionBar extends ConsumerWidget {
               ),
               onPressed: () =>
                   deleteTodosAsking(context, ref, selectedTodos(ref, ids)),
-            ),
-            IconButton(
-              icon: const Icon(Icons.close),
-              tooltip: '선택 해제',
-              onPressed: () =>
-                  ref.read(selectedTodoIdsProvider.notifier).state = const {},
             ),
           ],
         ),

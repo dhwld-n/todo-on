@@ -241,6 +241,29 @@ class FirestoreService {
     return setDaysDone(todo.id, [dateKeyFor(todo.dueDate!)], isDone);
   }
 
+  /// [setDone] for many at once, all or none. Checked off together, they
+  /// keep the order they're given in.
+  Future<void> setTodosDone(List<TodoItem> todos, bool isDone) {
+    final now = DateTime.now();
+    final batch = _db.batch();
+    for (final (i, t) in todos.indexed) {
+      final at = Timestamp.fromDate(now.add(Duration(milliseconds: i)));
+      final key = t.isRepeating ? dateKeyFor(t.dueDate!) : null;
+      batch.update(_todos.doc(t.id), {
+        if (key == null) ...{
+          'isDone': isDone,
+          if (isDone) 'doneAt': at,
+        } else ...{
+          'doneDates': isDone
+              ? FieldValue.arrayUnion([key])
+              : FieldValue.arrayRemove([key]),
+          if (isDone) 'doneTimes.$key': at,
+        },
+      });
+    }
+    return batch.commit();
+  }
+
   /// Checks several days ([dateKeyFor] keys) of one repeating todo off, or
   /// takes those checks off again.
   Future<void> setDaysDone(String todoId, List<String> keys, bool isDone) {

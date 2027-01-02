@@ -904,7 +904,9 @@ class _DayTodosState extends ConsumerState<_DayTodos> {
     if (_step == 0) return _stopAutoScroll();
     _autoScroll ??= Timer.periodic(const Duration(milliseconds: 16), (_) {
       final scroll = _scroll;
-      if (!scroll.hasClients || ref.read(draggingTodoIdProvider) == null) {
+      if (!scroll.hasClients ||
+          (ref.read(draggingTodoIdProvider) == null &&
+              !ref.read(sweepingTodosProvider))) {
         return _stopAutoScroll();
       }
       final position = scroll.position;
