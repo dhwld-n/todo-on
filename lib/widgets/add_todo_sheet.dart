@@ -94,7 +94,9 @@ Future<bool> deleteTodoAsking(
   return true;
 }
 
-enum _Repeat { once, weekly, monthly }
+// A span is every day from one date to another; it is stored as a repeat on
+// all seven weekdays that ends.
+enum _Repeat { once, span, weekly, monthly }
 
 const _weekdayNames = ['월', '화', '수', '목', '금', '토', '일'];
 
@@ -159,24 +161,44 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
     _monthDays = {...?widget.existing?.repeatMonthDays};
     _skipDates = {...?widget.existing?.skipDates};
     _doneDates = {...?widget.existing?.doneDates};
-    _repeat = _weekdays.isNotEmpty
+    final isSpan = _weekdays.length == 7 && _repeatEnd != null;
+    if (isSpan) _weekdays.clear();
+    _repeat = isSpan
+        ? _Repeat.span
+        : _weekdays.isNotEmpty
         ? _Repeat.weekly
         : _monthDays.isNotEmpty
         ? _Repeat.monthly
         : _Repeat.once;
   }
 
+  /// The days to repeat on, as they get stored.
+  List<int> get _pickedWeekdays => switch (_repeat) {
+    _Repeat.span => const [1, 2, 3, 4, 5, 6, 7],
+    _Repeat.weekly => _weekdays.toList()..sort(),
+    _ => const [],
+  };
+  List<int> get _pickedMonthDays =>
+      _repeat == _Repeat.monthly ? (_monthDays.toList()..sort()) : const [];
+
   /// Switching to a repeat starts with the todo's own day picked, so one
-  /// tap already makes a working repeat.
-  void _setRepeat(_Repeat repeat) => setState(() {
-    _repeat = repeat;
-    if (repeat == _Repeat.weekly && _weekdays.isEmpty) {
-      _weekdays.add(_repeatStart.weekday);
+  /// tap already makes a working repeat. A span needs its last day, so that
+  /// is asked right away; backing out leaves things as they were.
+  Future<void> _setRepeat(_Repeat repeat) async {
+    if (repeat == _Repeat.span && _repeatEnd == null) {
+      await _pickRepeatEnd();
+      if (!mounted || _repeatEnd == null) return;
     }
-    if (repeat == _Repeat.monthly && _monthDays.isEmpty) {
-      _monthDays.add(_repeatStart.day);
-    }
-  });
+    setState(() {
+      _repeat = repeat;
+      if (repeat == _Repeat.weekly && _weekdays.isEmpty) {
+        _weekdays.add(_repeatStart.weekday);
+      }
+      if (repeat == _Repeat.monthly && _monthDays.isEmpty) {
+        _monthDays.add(_repeatStart.day);
+      }
+    });
+  }
 
   Future<void> _pickRemindTime() async {
     final current = _remindMinutes;
@@ -201,8 +223,8 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
     final days = [
       for (final d in repeatDays(
         start: _repeatStart,
-        weekdays: _repeat == _Repeat.weekly ? _weekdays.toList() : const [],
-        monthDays: _repeat == _Repeat.monthly ? _monthDays.toList() : const [],
+        weekdays: _pickedWeekdays,
+        monthDays: _pickedMonthDays,
         end: end != null && end.isBefore(today) ? end : today,
       ))
         if (!_skipDates.contains(dateKeyFor(d))) d,
@@ -253,8 +275,8 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
     final start = _repeatStart;
     final days = repeatDays(
       start: start.isAfter(today) ? start : today,
-      weekdays: _repeat == _Repeat.weekly ? _weekdays.toList() : const [],
-      monthDays: _repeat == _Repeat.monthly ? _monthDays.toList() : const [],
+      weekdays: _pickedWeekdays,
+      monthDays: _pickedMonthDays,
       end: _repeatEnd,
     ).take(_shownDays + 1).toList();
     if (days.isEmpty) return const [];
@@ -327,6 +349,7 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
     final start = _dayLabel(_repeatStart);
     final end = _repeatEnd;
     final period = end == null ? '$start부터' : '$start부터 ${_dayLabel(end)}까지';
+    if (_repeat == _Repeat.span) return '$period 매일 떠요';
     if (_repeat == _Repeat.weekly) {
       if (_weekdays.isEmpty) return '요일을 골라주세요';
       final days = (_weekdays.toList()..sort())
@@ -384,12 +407,8 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
     final isPrivate = _categoryIsPrivate(
       ref.read(categoriesProvider).value ?? const <TodoCategory>[],
     );
-    final weekdays = _repeat == _Repeat.weekly
-        ? (_weekdays.toList()..sort())
-        : <int>[];
-    final monthDays = _repeat == _Repeat.monthly
-        ? (_monthDays.toList()..sort())
-        : <int>[];
+    final weekdays = _pickedWeekdays;
+    final monthDays = _pickedMonthDays;
 
     if (widget.existing == null) {
       final todo = TodoItem(
@@ -411,7 +430,7 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
         repeatMonthDays: monthDays,
         remindMinutes: _remindMinutes,
         skipDates: _skipDates.toList()..sort(),
-        repeatEnd: _repeatEnd,
+        repeatEnd: _repeat == _Repeat.once ? null : _repeatEnd,
       );
       await service.addTodo(todo);
     } else {
@@ -552,40 +571,51 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
               SegmentedButton<_Repeat>(
                 segments: const [
                   ButtonSegment(value: _Repeat.once, label: Text('하루만')),
+                  ButtonSegment(value: _Repeat.span, label: Text('기간')),
                   ButtonSegment(value: _Repeat.weekly, label: Text('요일마다')),
-                  ButtonSegment(value: _Repeat.monthly, label: Text('매달 날짜')),
+                  ButtonSegment(
+                    value: _Repeat.monthly,
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('매달 날짜'),
+                    ),
+                  ),
                 ],
                 selected: {_repeat},
                 showSelectedIcon: false,
                 onSelectionChanged: (s) => _setRepeat(s.single),
               ),
               if (_repeat != _Repeat.once) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (
-                      var i = 1;
-                      i <= (_repeat == _Repeat.weekly ? 7 : 31);
-                      i++
-                    )
-                      _DayToggle(
-                        label: _repeat == _Repeat.weekly
-                            ? _weekdayNames[i - 1]
-                            : '$i',
-                        selected:
-                            (_repeat == _Repeat.weekly ? _weekdays : _monthDays)
-                                .contains(i),
-                        onTap: () => setState(() {
-                          final set = _repeat == _Repeat.weekly
-                              ? _weekdays
-                              : _monthDays;
-                          if (!set.remove(i)) set.add(i);
-                        }),
-                      ),
-                  ],
-                ),
+                if (_repeat != _Repeat.span) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (
+                        var i = 1;
+                        i <= (_repeat == _Repeat.weekly ? 7 : 31);
+                        i++
+                      )
+                        _DayToggle(
+                          label: _repeat == _Repeat.weekly
+                              ? _weekdayNames[i - 1]
+                              : '$i',
+                          selected:
+                              (_repeat == _Repeat.weekly
+                                      ? _weekdays
+                                      : _monthDays)
+                                  .contains(i),
+                          onTap: () => setState(() {
+                            final set = _repeat == _Repeat.weekly
+                                ? _weekdays
+                                : _monthDays;
+                            if (!set.remove(i)) set.add(i);
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 6),
                 Text(
                   _repeatSummary(),
@@ -612,7 +642,7 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
                       tooltip: '끝나는 날',
                       onPressed: _pickRepeatEnd,
                     ),
-                    if (_repeatEnd != null)
+                    if (_repeatEnd != null && _repeat != _Repeat.span)
                       IconButton(
                         icon: const Icon(Icons.close, size: 18),
                         tooltip: '끝나는 날 없애기',

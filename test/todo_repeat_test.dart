@@ -381,4 +381,57 @@ void main() {
     );
     expect(saved.toFirestore()['repeatEnd'], isNull);
   });
+
+  testWidgets('a todo can cover every day of a period', (tester) async {
+    final service = await pumpSheet(tester, initialDate: tuesday2030);
+    await tester.enterText(find.byType(TextField).first, '헬스');
+
+    // Backing out of the last day leaves it a one-day todo.
+    await tester.tap(find.text('기간'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('매일 떠요'), findsNothing);
+
+    await tester.tap(find.text('기간'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4'));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('2030년 1월 1일부터 2030년 1월 4일까지 매일 떠요'), findsOneWidget);
+    expect(find.byTooltip('끝나는 날 없애기'), findsNothing);
+
+    await tester.tap(find.text('추가'));
+    await tester.pumpAndSettle();
+    final days = expandRepeats([
+      service.added.single,
+    ], until: DateTime(2030, 12, 31));
+    expect(_days(days), [
+      '2030-01-01',
+      '2030-01-02',
+      '2030-01-03',
+      '2030-01-04',
+    ]);
+
+    // Opened again, it is still a period.
+    await tester.pumpWidget(const SizedBox());
+    await pumpSheet(tester, existing: days[1]);
+    expect(find.text('2030년 1월 1일부터 2030년 1월 4일까지 매일 떠요'), findsOneWidget);
+  });
+
+  testWidgets('a period turned back into one day keeps no end', (tester) async {
+    final service = await pumpSheet(tester, initialDate: tuesday2030);
+    await tester.enterText(find.byType(TextField).first, '헬스');
+    await tester.tap(find.text('기간'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4'));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('하루만'));
+    await tester.pump();
+    await tester.tap(find.text('추가'));
+    await tester.pumpAndSettle();
+    expect(service.added.single.isRepeating, isFalse);
+    expect(service.added.single.repeatEnd, isNull);
+  });
 }
