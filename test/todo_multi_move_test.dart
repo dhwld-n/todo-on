@@ -272,7 +272,7 @@ void main() {
     });
   }
 
-  test('open days leave out checked, skipped, later and its own', () {
+  test('open days leave out checked, skipped and its own', () {
     final days = expandRepeats([
       TodoItem(
         id: 'r',
@@ -289,12 +289,33 @@ void main() {
       ),
     ]);
     final friday = days.firstWhere((t) => t.dueDate!.day == 6);
-    expect(openDaysBesides(friday, DateTime(2026, 11, 7, 9)), [
+    // With an end, the days still to come count too: on the first day of a
+    // period the rest of it can be checked off.
+    expect(openDaysBesides(friday, DateTime(2026, 11, 2, 9)), [
       '2026-11-02',
       '2026-11-05',
       '2026-11-07',
+      '2026-11-08',
     ]);
     // Never past the end.
     expect(openDaysBesides(friday, DateTime(2026, 12, 1)).last, '2026-11-08');
+  });
+
+  test('a repeat without an end stops at today', () {
+    final first = TodoItem(
+      id: 'r',
+      title: '헬스',
+      categoryId: null,
+      isDone: false,
+      dueDate: DateTime(2026, 11, 2),
+      createdAt: _day,
+      order: 0,
+      repeatWeekdays: const [1, 2, 3, 4, 5, 6, 7],
+    );
+    expect(openDaysBesides(first, DateTime(2026, 11, 2, 9)), isEmpty);
+    expect(openDaysBesides(first, DateTime(2026, 11, 4, 9)), [
+      '2026-11-03',
+      '2026-11-04',
+    ]);
   });
 }

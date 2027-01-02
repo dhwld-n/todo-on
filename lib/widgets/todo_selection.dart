@@ -48,8 +48,8 @@ Future<void> moveTodosToDay(
 }
 
 /// Checks [todo] off on its day (or takes the check off). When a repeating
-/// one has other days left unchecked up to today, a snack bar offers to check
-/// those off too, and then to take that back.
+/// one has other days left unchecked (see [openDaysBesides]), a snack bar
+/// offers to check those off too, and then to take that back.
 void checkTodo(
   BuildContext context,
   WidgetRef ref,
@@ -72,7 +72,7 @@ void checkTodo(
     SnackBar(
       persist: false,
       duration: const Duration(seconds: 6),
-      content: Text('오늘까지 체크 안 한 날이 ${days.length}일 더 있어요'),
+      content: Text('체크 안 한 날이 ${days.length}일 더 있어요'),
       action: SnackBarAction(
         label: '한번에 체크',
         onPressed: () {
