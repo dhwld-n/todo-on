@@ -157,6 +157,8 @@ class TodoItem {
     int? remindMinutes,
     bool clearRemind = false,
     List<String>? skipDates,
+    List<String>? doneDates,
+    Map<String, DateTime>? doneTimes,
   }) {
     return TodoItem(
       id: id,
@@ -171,13 +173,13 @@ class TodoItem {
       isPrivate: isPrivate ?? this.isPrivate,
       repeatWeekdays: repeatWeekdays ?? this.repeatWeekdays,
       repeatMonthDays: repeatMonthDays ?? this.repeatMonthDays,
-      doneDates: doneDates,
+      doneDates: doneDates ?? this.doneDates,
       skipDates: skipDates ?? this.skipDates,
       repeatEnd: clearRepeatEnd ? null : (repeatEnd ?? this.repeatEnd),
       seriesStart: clearSeriesStart ? null : (seriesStart ?? this.seriesStart),
       remindMinutes: clearRemind ? null : (remindMinutes ?? this.remindMinutes),
       doneAt: doneAt,
-      doneTimes: doneTimes,
+      doneTimes: doneTimes ?? this.doneTimes,
     );
   }
 }

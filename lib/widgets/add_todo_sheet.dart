@@ -135,6 +135,9 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
   // yyyy-MM-dd keys of the repeat's days taken off one by one.
   late Set<String> _skipDates;
   var _shownDays = 10;
+  // yyyy-MM-dd keys of the repeat's days checked off.
+  late Set<String> _doneDates;
+  var _shownPastDays = 10;
 
   @override
   void initState() {
@@ -155,6 +158,7 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
     _weekdays = {...?widget.existing?.repeatWeekdays};
     _monthDays = {...?widget.existing?.repeatMonthDays};
     _skipDates = {...?widget.existing?.skipDates};
+    _doneDates = {...?widget.existing?.doneDates};
     _repeat = _weekdays.isNotEmpty
         ? _Repeat.weekly
         : _monthDays.isNotEmpty
@@ -186,6 +190,59 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
     setState(() => _remindMinutes = picked.hour * 60 + picked.minute);
     // Ask right away, while it's clear what the permission is for.
     askReminderPermission(context);
+  }
+
+  /// The repeat's days up to today as checkboxes, so several missed ones
+  /// can be checked off at once. Starts with the latest ten.
+  List<Widget> _pastDays(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final end = _repeatEnd;
+    final days = [
+      for (final d in repeatDays(
+        start: _repeatStart,
+        weekdays: _repeat == _Repeat.weekly ? _weekdays.toList() : const [],
+        monthDays: _repeat == _Repeat.monthly ? _monthDays.toList() : const [],
+        end: end != null && end.isBefore(today) ? end : today,
+      ))
+        if (!_skipDates.contains(dateKeyFor(d))) d,
+    ];
+    if (days.isEmpty) return const [];
+    final hidden = days.length - _shownPastDays;
+    return [
+      const SizedBox(height: 12),
+      Text('한 날 체크', style: Theme.of(context).textTheme.titleSmall),
+      Text(
+        '한 날짜를 여러 개 누르고 저장하면 한꺼번에 체크돼요',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 6,
+        // The chips bring their own room for a finger above and below.
+        runSpacing: 0,
+        children: [
+          for (final d in days.skip(hidden > 0 ? hidden : 0))
+            ChoiceChip(
+              label: Text(DateFormat('M/d (E)', 'ko').format(d)),
+              showCheckmark: false,
+              selected: _doneDates.contains(dateKeyFor(d)),
+              onSelected: (on) => setState(() {
+                final key = dateKeyFor(d);
+                on ? _doneDates.add(key) : _doneDates.remove(key);
+              }),
+            ),
+        ],
+      ),
+      if (hidden > 0)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => setState(() => _shownPastDays += 10),
+            child: const Text('이전 날짜 더 보기'),
+          ),
+        ),
+    ];
   }
 
   /// The repeat's next days as toggles: tap one to take that day off (or
@@ -358,7 +415,15 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
       );
       await service.addTodo(todo);
     } else {
-      final updated = widget.existing!.copyWith(
+      final existing = widget.existing!;
+      final now = DateTime.now();
+      final updated = existing.copyWith(
+        doneDates: _doneDates.toList()..sort(),
+        doneTimes: {
+          ...existing.doneTimes,
+          for (final key in _doneDates)
+            if (!existing.doneDates.contains(key)) key: now,
+        },
         title: title,
         categoryId: _categoryId,
         clearCategory: _categoryId == null,
@@ -556,6 +621,8 @@ class _AddEditTodoSheetState extends ConsumerState<AddEditTodoSheet> {
                       ),
                   ],
                 ),
+                if (widget.existing?.isRepeating ?? false)
+                  ..._pastDays(context),
                 ..._upcomingDays(context),
               ],
             ],

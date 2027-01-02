@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart';
 import 'package:todo_on/models/todo_item.dart';
 import 'package:todo_on/providers/providers.dart';
 import 'package:todo_on/services/firestore_service.dart';
@@ -234,6 +235,59 @@ void main() {
     await tester.tap(find.text('저장'));
     await tester.pumpAndSettle();
     expect(service.updated.single.skipDates, ['2030-01-10', '2030-01-15']);
+  });
+
+  testWidgets('several past days of a repeat are checked off at once', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    DateTime ago(int n) => DateTime(now.year, now.month, now.day - n);
+    String chip(int n) => DateFormat('M/d (E)', 'ko').format(ago(n));
+    Finder box(int n) => find.widgetWithText(ChoiceChip, chip(n));
+    final checkedAt = DateTime(2026, 1, 1, 9);
+    final today = expandRepeats([
+      TodoItem(
+        id: 'gym',
+        title: '헬스',
+        categoryId: null,
+        isDone: false,
+        dueDate: ago(14),
+        createdAt: ago(14),
+        order: 0,
+        repeatWeekdays: const [1, 2, 3, 4, 5, 6, 7],
+        doneDates: [dateKeyFor(ago(4)), dateKeyFor(ago(5))],
+        doneTimes: {dateKeyFor(ago(5)): checkedAt},
+        skipDates: [dateKeyFor(ago(3))],
+      ),
+    ], until: ago(0)).last;
+    final service = await pumpSheet(tester, existing: today);
+
+    // Nothing ahead of today, nor a day that was taken off.
+    expect(box(-1), findsNothing);
+    expect(box(3), findsNothing);
+    // Ten at a time, the latest first; older on request.
+    expect(box(10), findsOneWidget);
+    expect(box(11), findsNothing);
+    await tester.tap(find.text('이전 날짜 더 보기'));
+    await tester.pump();
+    expect(box(14), findsOneWidget);
+
+    for (final n in [14, 2, 1, 4]) {
+      await tester.ensureVisible(box(n));
+      await tester.tap(box(n));
+      await tester.pump();
+    }
+    // Nothing is written until saved, then all of it in one go.
+    expect(service.updated, isEmpty);
+    await tester.ensureVisible(find.text('저장'));
+    await tester.tap(find.text('저장'));
+    await tester.pumpAndSettle();
+    final saved = service.updated.single;
+    expect(saved.doneDates, [
+      for (final n in [14, 5, 2, 1]) dateKeyFor(ago(n)),
+    ]);
+    expect(saved.doneTimes[dateKeyFor(ago(5))], checkedAt);
+    expect(saved.doneTimes.keys, contains(dateKeyFor(ago(1))));
   });
 
   testWidgets('days can be taken off while making the repeat', (tester) async {

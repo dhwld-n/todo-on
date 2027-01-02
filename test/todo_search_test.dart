@@ -120,8 +120,9 @@ void main() {
     await tester.enterText(find.byType(TextField).last, '기말');
     await tester.pump();
 
-    expect(find.text('12월 3일 (목)'), findsOneWidget);
-    await tester.tap(find.text('12월 3일 (목)'));
+    // (With the year in front once 2026 is over.)
+    expect(find.textContaining('12월 3일 (목)'), findsOneWidget);
+    await tester.tap(find.textContaining('12월 3일 (목)'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
