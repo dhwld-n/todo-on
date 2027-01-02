@@ -159,6 +159,23 @@ class FirestoreService {
     }
   }
 
+  /// Rewrites only the title and memo of todos, by id.
+  Future<void> retitleTodos(
+    Map<String, ({String title, String? note})> texts,
+  ) async {
+    final entries = texts.entries.toList();
+    for (var i = 0; i < entries.length; i += 500) {
+      final batch = _db.batch();
+      for (final MapEntry(:key, :value) in entries.skip(i).take(500)) {
+        batch.update(_todos.doc(key), {
+          'title': value.title,
+          'note': value.note,
+        });
+      }
+      await batch.commit();
+    }
+  }
+
   Future<void> updateTodo(TodoItem todo) {
     return _todos.doc(todo.id).update(todo.toFirestore());
   }

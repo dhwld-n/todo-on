@@ -37,6 +37,7 @@ class PhoneEvent {
 
   /// When it starts; midnight for an all-day one.
   final DateTime begin;
+  final DateTime end;
   final DateTime lastDay;
   final bool allDay;
 
@@ -44,6 +45,7 @@ class PhoneEvent {
     required this.calendarId,
     required this.title,
     required this.begin,
+    required this.end,
     required this.lastDay,
     required this.allDay,
     this.note,
@@ -78,6 +80,7 @@ class PhoneEvent {
       title: title.isEmpty ? '제목 없음' : title,
       note: note.isEmpty ? null : note,
       begin: begin,
+      end: end,
       lastDay: long && lastDay.isAfter(first) ? lastDay : first,
       allDay: allDay,
     );
@@ -93,8 +96,26 @@ class PhoneEvent {
     '/$allDay',
   );
 
-  /// Its todo: '13:00 회의' for one with a time, a period for one of several
-  /// days. With [checkPast] the days before [today] come in checked off.
+  /// Its time, then what was written with it: '13:00 ~ 14:00\n안건 정리'.
+  String? get todoNote {
+    if (allDay) return note;
+    String at(DateTime t) => DateFormat(
+      lastDay.isAfter(firstDay) ? 'M월 d일 HH:mm' : 'HH:mm',
+    ).format(t);
+    final time = end.isAfter(begin) ? '${at(begin)} ~ ${at(end)}' : at(begin);
+    return note == null ? time : '$time\n$note';
+  }
+
+  /// Whether [todo] is this event as 1.7.23 brought it in, the time in front
+  /// of the title, and hasn't been rewritten since.
+  bool hasTimeInTitle(TodoItem todo) =>
+      !allDay &&
+      todo.id == todoId &&
+      todo.title == '${DateFormat('HH:mm').format(begin)} $title' &&
+      todo.note == note;
+
+  /// Its todo: the time goes in the memo, and one of several days is a
+  /// period. With [checkPast] the days before [today] come in checked off.
   TodoItem toTodo({
     required TodoCategory? category,
     required bool isPrivate,
@@ -114,16 +135,14 @@ class PhoneEvent {
     ];
     return TodoItem(
       id: todoId,
-      title: allDay || _leadingTime.hasMatch(title)
-          ? title
-          : '${DateFormat('HH:mm').format(begin)} $title',
+      title: title,
       categoryId: category?.id,
       isDone: !several && past.isNotEmpty,
       doneAt: !several && past.isNotEmpty ? begin : null,
       dueDate: firstDay,
       createdAt: DateTime.now(),
       order: order,
-      note: note,
+      note: todoNote,
       categoryIsPrivate: category?.isPrivate ?? false,
       isPrivate: isPrivate,
       repeatWeekdays: several ? const [1, 2, 3, 4, 5, 6, 7] : const [],

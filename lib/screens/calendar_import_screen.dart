@@ -78,8 +78,33 @@ class _CalendarImportScreenState extends ConsumerState<CalendarImportScreen> {
         }
         _phase = _Phase.ready;
       });
+      _moveTimesToNotes(events, todos);
     } catch (_) {
       if (mounted && load == _load) setState(() => _phase = _Phase.failed);
+    }
+  }
+
+  /// Todos brought in by 1.7.23 have the time in front of the title; the
+  /// ones in this period get it moved to the memo, like new ones.
+  Future<void> _moveTimesToNotes(
+    List<PhoneEvent> events,
+    List<TodoItem> todos,
+  ) async {
+    final byId = {for (final t in todos) t.id: t};
+    final texts = {
+      for (final e in events)
+        if (byId[e.todoId] case final t? when e.hasTimeInTitle(t))
+          t.id: (title: e.title, note: e.todoNote),
+    };
+    if (texts.isEmpty) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(firestoreServiceProvider)?.retitleTodos(texts);
+      messenger.showSnackBar(
+        SnackBar(content: Text('전에 가져온 일정 ${texts.length}개의 시간을 메모로 옮겼어요')),
+      );
+    } catch (_) {
+      // Tried again the next time the screen is opened.
     }
   }
 

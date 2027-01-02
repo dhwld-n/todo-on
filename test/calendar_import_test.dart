@@ -57,6 +57,11 @@ Map<Object?, Object?> _map(
 class _FakeService extends Fake implements FirestoreService {
   final added = <TodoItem>[];
   final deleted = <String>[];
+  final texts = <String, ({String title, String? note})>{};
+  @override
+  Future<void> retitleTodos(
+    Map<String, ({String title, String? note})> t,
+  ) async => texts.addAll(t);
   @override
   Future<void> addTodos(List<TodoItem> todos) async => added.addAll(todos);
   @override
@@ -91,12 +96,13 @@ void main() {
     order: 0,
   );
 
-  test('a timed event keeps its time in front and a past one is checked', () {
+  test('a timed event has its time in the memo and a past one is checked', () {
     final e = PhoneEvent.fromMap(
       _map('회의', DateTime(2026, 5, 9, 23), DateTime(2026, 5, 10, 1)),
     );
     final t = todo(e);
-    expect(t.title, '23:00 회의');
+    expect(t.title, '회의');
+    expect(t.note, '23:00 ~ 01:00');
     // Past midnight, but still that evening's.
     expect(t.dueDate, DateTime(2026, 5, 9));
     expect(t.isRepeating, isFalse);
@@ -117,6 +123,7 @@ void main() {
       ),
     );
     expect(one.title, '개교기념일');
+    expect(one.note, isNull);
     expect(one.dueDate, DateTime(2026, 5, 15));
     expect(one.isRepeating, isFalse);
     expect(one.isDone, isFalse);
@@ -136,6 +143,26 @@ void main() {
       [for (final d in days) (d.dueDate!.day, d.isDone)],
       [(8, true), (9, true), (10, false), (11, false)],
     );
+  });
+
+  test('the time goes above what was written', () {
+    final e = PhoneEvent.fromMap(
+      _map(
+        '회의',
+        DateTime(2026, 5, 9, 13),
+        DateTime(2026, 5, 9, 14, 30),
+        note: '안건 정리',
+      ),
+    );
+    expect(todo(e).note, '13:00 ~ 14:30\n안건 정리');
+    final moment = PhoneEvent.fromMap(
+      _map('마감', DateTime(2026, 5, 9, 18), DateTime(2026, 5, 9, 18)),
+    );
+    expect(todo(moment).note, '18:00');
+    final trip = PhoneEvent.fromMap(
+      _map('MT', DateTime(2026, 5, 8, 9), DateTime(2026, 5, 10, 12)),
+    );
+    expect(todo(trip).note, '5월 8일 09:00 ~ 5월 10일 12:00');
   });
 
   test('what is there already is left out', () {
@@ -189,6 +216,8 @@ void main() {
           event('헬스장', 1),
           event('미용실', -1),
           event('청소', 2),
+          event('스터디', 4),
+          event('스터디', 5),
           _map(
             '연휴',
             DateTime.utc(now.year, now.month, now.day + 3),
@@ -205,13 +234,30 @@ void main() {
         null,
       ),
     );
+    // One from before, when the time went in front of the title, and one
+    // like it that was renamed by hand since.
+    TodoItem before(int day, String title) => TodoItem(
+      id: PhoneEvent.fromMap(event('스터디', day)).todoId,
+      title: title,
+      categoryId: 's',
+      isDone: false,
+      dueDate: at(day),
+      createdAt: now,
+      order: 0,
+    );
     final service = _FakeService();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           firestoreServiceProvider.overrideWithValue(service),
           categoriesProvider.overrideWith((ref) => Stream.value(_categories)),
-          todosProvider.overrideWith((ref) => Stream.value(_history)),
+          todosProvider.overrideWith(
+            (ref) => Stream.value([
+              ..._history,
+              before(4, '13:00 스터디'),
+              before(5, '13:00 스터디 (영어)'),
+            ]),
+          ),
         ],
         child: MaterialApp(
           home: Builder(
@@ -231,6 +277,11 @@ void main() {
     );
     await tester.tap(find.text('열기'));
     await tester.pumpAndSettle();
+
+    expect(service.texts, {
+      before(4, '').id: (title: '스터디', note: '13:00 ~ 14:00'),
+    });
+    await tester.pumpAndSettle(const Duration(seconds: 5));
 
     // Holidays only if asked for, with the days they take.
     expect(find.text('연휴'), findsNothing);
@@ -260,11 +311,7 @@ void main() {
 
     expect(
       [for (final t in service.added) (t.title, t.categoryId, t.isDone)],
-      [
-        ('13:00 헬스장', 'g', true),
-        ('13:00 헬스장', 'g', false),
-        ('13:00 미용실', 's', true),
-      ],
+      [('헬스장', 'g', true), ('헬스장', 'g', false), ('미용실', 's', true)],
     );
     expect(service.added.every((t) => t.isPrivate), isTrue);
 
